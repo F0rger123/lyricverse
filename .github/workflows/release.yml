@@ -1,4 +1,4 @@
-name: Release
+﻿name: Release
 
 # Every push to main builds the phone APK, the phone live-update bundle and the Windows
 # installer, then publishes them as the newest GitHub release. Phones and PCs update from it.
@@ -46,12 +46,12 @@ jobs:
     needs: create
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
@@ -99,10 +99,10 @@ jobs:
     needs: create
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
       - uses: swatinem/rust-cache@v2
