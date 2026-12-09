@@ -1,0 +1,56 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Lyricverse",
+  "version": "0.1.0",
+  "identifier": "com.f0rger.lyricverse",
+  "build": {
+    "devUrl": "http://localhost:1420",
+    "frontendDist": "../dist",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Lyricverse",
+        "width": 1280,
+        "height": 720,
+        "decorations": false,
+        "transparent": false,
+        "visible": true,
+        "center": true,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
+    "publisher": "F0rger",
+    "shortDescription": "Synced lyrics as animated typography",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/F0rger123/lyricverse/releases/latest/download/latest.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDY0QTcxODFFQjA1RDI2NEYKUldSUEpsMndIaGluWkQ1Tkh1VDYyRmloc251NHc5WlcvMkRkbjVRSDZpUE10U2tGbzVKbDVEdWQK",
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

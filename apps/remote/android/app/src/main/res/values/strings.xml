@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Lyricverse</string>
+    <string name="title_activity_main">Lyricverse</string>
+    <string name="package_name">com.f0rger.lyricverse.remote</string>
+    <string name="custom_url_scheme">com.f0rger.lyricverse.remote</string>
+</resources>

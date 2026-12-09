@@ -1,0 +1,243 @@
+@import "tailwindcss";
+
+@theme {
+  --color-night: #150c2c;
+  --color-night-2: #1e1240;
+  --color-card: #24164a;
+  --color-card-2: #2f1f5e;
+  --color-lime: #d4f04c;
+  --color-grape: #5a1fd1;
+  --color-ink: #f3efff;
+  --color-muted: #a497c9;
+  --color-pink: #ff4fa3;
+  --color-live: #5dff9a;
+  --font-display: "Fraunces Variable", "Fraunces", Georgia, serif;
+  --font-ui: "Bricolage Grotesque Variable", "Bricolage Grotesque", system-ui, sans-serif;
+  --font-mono: "Space Mono", ui-monospace, monospace;
+  --ease-spring: cubic-bezier(0.2, 1.4, 0.4, 1);
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root {
+  --win-opacity: 1;
+  --pulse: 0;
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: #000;
+}
+html[data-translucent="true"],
+html[data-translucent="true"] body {
+  background: transparent;
+}
+html[data-translucent="true"] #root {
+  background: transparent;
+}
+
+#root {
+  opacity: var(--win-opacity);
+}
+
+body {
+  font-family: var(--font-ui);
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  cursor: default;
+}
+
+button {
+  cursor: pointer;
+}
+button:focus-visible,
+input:focus-visible,
+[role="tab"]:focus-visible {
+  outline: 2px solid var(--color-lime);
+  outline-offset: 2px;
+}
+
+.hide-cursor,
+.hide-cursor * {
+  cursor: none !important;
+}
+
+/* Film grain used by the chrome (panel, idle). */
+.grain::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.09;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Scrollbars inside the panel */
+.thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(164, 151, 201, 0.35) transparent;
+}
+
+/* Range slider */
+.lv-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 28px;
+  background: transparent;
+  --fill: 50%;
+}
+.lv-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--track-fill, #d4f04c) 0 var(--fill), rgba(236, 228, 255, 0.12) var(--fill) 100%);
+}
+.lv-range.balance::-webkit-slider-runnable-track {
+  background: linear-gradient(90deg, #ff9a3c, #f3efff 50%, #4cc3ff);
+}
+.lv-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: -7px;
+  border-radius: 50%;
+  background: #f3efff;
+  border: 4px solid #150c2c;
+  box-shadow: 0 0 0 1.5px var(--track-fill, #d4f04c), 0 4px 14px rgba(0, 0, 0, 0.5);
+  transition: transform 0.15s var(--ease-spring);
+}
+.lv-range:active::-webkit-slider-thumb {
+  transform: scale(1.18);
+}
+.lv-range::-moz-range-track {
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(236, 228, 255, 0.12);
+}
+.lv-range::-moz-range-progress {
+  height: 6px;
+  border-radius: 99px;
+  background: var(--track-fill, #d4f04c);
+}
+.lv-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #f3efff;
+  border: 4px solid #150c2c;
+}
+
+/* Color input as a round swatch */
+.lv-color {
+  -webkit-appearance: none;
+  appearance: none;
+  border: 0;
+  padding: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+.lv-color::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.lv-color::-webkit-color-swatch {
+  border: 2px solid rgba(243, 239, 255, 0.25);
+  border-radius: 50%;
+}
+
+@keyframes lv-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes lv-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes lv-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(3%, -4%, 0) scale(1.08);
+  }
+}
+@keyframes lv-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes lv-shimmer {
+  from {
+    background-position: 0% 50%;
+  }
+  to {
+    background-position: 200% 50%;
+  }
+}
+@keyframes lv-scan {
+  0%,
+  100% {
+    top: 8%;
+  }
+  50% {
+    top: 88%;
+  }
+}
+@keyframes lv-flash {
+  0% {
+    opacity: 0;
+  }
+  8% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lv-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+.rise {
+  animation: lv-rise 0.5s var(--ease-out-quint) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chrome,
+  .chrome * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Dev screenshot mode (?still): headless capture does not advance compositor animations. */
+html.lv-still .chrome,
+html.lv-still .chrome * {
+  animation-duration: 0s !important;
+  animation-delay: 0s !important;
+  transition: none !important;
+}

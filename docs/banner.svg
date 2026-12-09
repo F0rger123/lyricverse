@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360">
+  <defs>
+    <radialGradient id="p" cx="20%" cy="80%" r="60%"><stop offset="0" stop-color="#ff4fa3" stop-opacity=".75"/><stop offset="1" stop-color="#ff4fa3" stop-opacity="0"/></radialGradient>
+    <radialGradient id="v" cx="85%" cy="10%" r="65%"><stop offset="0" stop-color="#5a1fd1"/><stop offset="1" stop-color="#5a1fd1" stop-opacity="0"/></radialGradient>
+    <filter id="glow"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+  <rect width="1200" height="360" rx="28" fill="#150c2c"/>
+  <rect width="1200" height="360" rx="28" fill="url(#v)"/>
+  <rect width="1200" height="360" rx="28" fill="url(#p)">
+    <animate attributeName="opacity" values=".6;1;.6" dur="1.07s" repeatCount="indefinite"/>
+  </rect>
+  <g fill="none" stroke="#d4f04c" stroke-opacity=".25">
+    <circle cx="960" cy="180" r="90"><animate attributeName="r" values="80;150" dur="1.07s" repeatCount="indefinite"/><animate attributeName="stroke-opacity" values=".5;0" dur="1.07s" repeatCount="indefinite"/></circle>
+    <circle cx="960" cy="180" r="60"/>
+  </g>
+  <text x="70" y="190" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-weight="900" font-size="120" letter-spacing="-5" fill="#d4f04c" filter="url(#glow)">Lyricverse</text>
+  <text x="74" y="250" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="26" fill="#f3efff">Every song's lyrics, alive on your second monitor.</text>
+  <text x="74" y="290" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="20" fill="#a497c9">38 styles · beat-synced · album colors · phone remote</text>
+  <g transform="translate(900 120)" fill="#f3efff">
+    <rect x="0" width="22" rx="11" y="40" height="80"><animate attributeName="height" values="80;30;80" dur="1.07s" repeatCount="indefinite"/><animate attributeName="y" values="40;90;40" dur="1.07s" repeatCount="indefinite"/></rect>
+    <rect x="48" width="22" rx="11" y="0" height="120"><animate attributeName="height" values="120;60;120" dur=".8s" repeatCount="indefinite"/><animate attributeName="y" values="0;60;0" dur=".8s" repeatCount="indefinite"/></rect>
+    <rect x="96" width="22" rx="11" y="60" height="60"><animate attributeName="height" values="60;110;60" dur="1.07s" repeatCount="indefinite"/><animate attributeName="y" values="60;10;60" dur="1.07s" repeatCount="indefinite"/></rect>
+  </g>
+</svg>

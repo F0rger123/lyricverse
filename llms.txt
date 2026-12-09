@@ -1,0 +1,10 @@
+# Lyricverse
+
+> Windows app that shows the playing song's lyrics as beat-synced animated typography on a second monitor, with an Android phone remote. Tauri 2 + React (PC), Capacitor + React (phone), shared TypeScript style engine with 38 styles.
+
+- [README](https://raw.githubusercontent.com/F0rger123/lyricverse/main/README.md): what it does, downloads, setup
+- [AGENTS.md](https://raw.githubusercontent.com/F0rger123/lyricverse/main/AGENTS.md): guide for AI assistants helping someone use or change it
+- [Design](https://raw.githubusercontent.com/F0rger123/lyricverse/main/docs/design.md): architecture, protocol, release pipeline
+- [Phone protocol](https://raw.githubusercontent.com/F0rger123/lyricverse/main/packages/shared/src/protocol.ts)
+- [Settings](https://raw.githubusercontent.com/F0rger123/lyricverse/main/packages/shared/src/settings.ts)
+- [Style contract](https://raw.githubusercontent.com/F0rger123/lyricverse/main/packages/styles/src/types.ts)

@@ -1,0 +1,148 @@
+name: Release
+
+# Every push to main builds the phone APK, the phone live-update bundle and the Windows
+# installer, then publishes them as the newest GitHub release. Phones and PCs update from it.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'design/**'
+      - 'brand/**'
+      - 'llms.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  VERSION: 0.1.${{ github.run_number }}
+  TAG: v0.1.${{ github.run_number }}
+  REPO: ${{ github.repository }}
+
+jobs:
+  create:
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.mk.outputs.release_id }}
+    steps:
+      - name: Create draft release
+        id: mk
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" -R "$REPO" --draft --target "${{ github.sha }}" \
+            --title "Lyricverse $VERSION" \
+            --notes "Automatic build from ${{ github.sha }}. Phone: download lyricverse.apk. PC: download the Windows installer (.exe)."
+          id=$(gh api "repos/$REPO/releases?per_page=20" --jq ".[] | select(.tag_name==\"$TAG\") | .id")
+          echo "release_id=$id" >> "$GITHUB_OUTPUT"
+
+  android:
+    needs: create
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install
+        run: npm ci
+      - name: Build phone web app
+        env:
+          VITE_APP_VERSION: ${{ env.VERSION }}
+        run: npm run build -w @lyricverse/remote
+      - name: Package live-update bundle
+        run: |
+          mkdir -p release-out
+          (cd apps/remote/dist && zip -qr ../../../release-out/remote-web.zip .)
+          MIN_NATIVE=$(cat apps/remote/MIN_NATIVE | tr -d '[:space:]')
+          cat > release-out/remote-version.json <<EOF
+          {
+            "version": "$VERSION",
+            "bundleUrl": "https://github.com/$REPO/releases/download/$TAG/remote-web.zip",
+            "nativeVersion": "$VERSION",
+            "minNative": "$MIN_NATIVE",
+            "apkUrl": "https://github.com/$REPO/releases/latest/download/lyricverse.apk"
+          }
+          EOF
+      - name: Sync Capacitor
+        working-directory: apps/remote
+        run: npx cap sync android
+      - name: Build signed APK
+        working-directory: apps/remote/android
+        env:
+          LV_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          LV_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          LV_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release.jks"
+          export LV_KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon -PversionCode=${{ github.run_number }} -PversionName=$VERSION
+          cp app/build/outputs/apk/release/app-release.apk ../../../release-out/lyricverse.apk
+      - name: Upload to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" -R "$REPO" release-out/* --clobber
+
+  desktop:
+    needs: create
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+      - name: Install
+        run: npm ci
+      - name: Set version
+        shell: bash
+        run: |
+          node -e "const f='apps/desktop/src-tauri/tauri.conf.json';const fs=require('fs');const j=JSON.parse(fs.readFileSync(f,'utf8'));j.version=process.env.VERSION;fs.writeFileSync(f,JSON.stringify(j,null,2))"
+      - name: Build and upload Windows installer
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          VITE_APP_VERSION: ${{ env.VERSION }}
+        with:
+          projectPath: apps/desktop
+          tauriScript: npx tauri
+          releaseId: ${{ needs.create.outputs.release_id }}
+          includeUpdaterJson: true
+          updaterJsonPreferNsis: true
+
+  publish:
+    needs: [create, android, desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$TAG" -R "$REPO" --draft=false --latest
+
+  cleanup:
+    needs: [create, android, desktop]
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete failed draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release delete "$TAG" -R "$REPO" --yes --cleanup-tag || true

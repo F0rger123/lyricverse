@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="colorPrimary">#150C2C</color>
+    <color name="colorPrimaryDark">#0C0620</color>
+    <color name="colorAccent">#D4F04C</color>
+    <color name="lv_bg">#150C2C</color>
+</resources>
