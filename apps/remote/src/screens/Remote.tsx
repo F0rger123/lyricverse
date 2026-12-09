@@ -7,8 +7,9 @@ import { SeekBar } from '../components/SeekBar';
 import { VolumeDial } from '../components/VolumeDial';
 import { EffectsPad } from '../components/EffectsPad';
 import { StylePreview } from '../components/StylePreview';
-import { useBeatPulse } from '../components/ui';
-import { IconChevron, IconHeart, IconNext, IconPause, IconPlay, IconPrev, IconRepeat, IconShuffle } from '../components/icons';
+import { OptRow, useBeatPulse } from '../components/ui';
+import { IconBars, IconChevron, IconHeart, IconLyrics, IconNext, IconPause, IconPlay, IconPrev, IconRepeat, IconShuffle } from '../components/icons';
+import { FLASH_WARNING, isBeatStyle, setFlashOnBeat, setVisualsOnly } from '../lib/modes';
 
 const SOURCE_LABEL: Record<string, string> = { spotify: 'Spotify', apple: 'Apple Music', youtube: 'YouTube', browser: 'Browser', other: 'Playing' };
 
@@ -132,7 +133,14 @@ function SyncNudge() {
 }
 
 function LyricLine() {
-  const { lyric, nowPlaying, demo } = useApp();
+  const { lyric, nowPlaying, demo, settings } = useApp();
+  if (settings.visualsOnly) {
+    return (
+      <p className="lyric empty visuals-note">
+        <IconBars size={20} /> Visuals only{nowPlaying ? ', moving to the music' : ''}
+      </p>
+    );
+  }
   if (!lyric.line) {
     const msg = !nowPlaying ? 'Lyrics show up here' : lyric.hasLyrics ? '♪' : 'No lyrics for this one, just the beat';
     return <p className="lyric empty">{msg}</p>;
@@ -150,6 +158,36 @@ function LyricLine() {
       {lyric.next && <p className="lyric-next">{demo ? lyric.next : `Next: ${lyric.next}`}</p>}
     </div>
   );
+}
+
+/** Big Lyrics / Visuals switch: words on the PC screen, or only scenes that move to the music. */
+function ModeSwitch() {
+  const v = useApp().settings.visualsOnly;
+  return (
+    <div className={`mode-switch ${v ? 'is-visuals' : ''}`} role="radiogroup" aria-label="Show lyrics or visuals only">
+      <span className="mode-ind" aria-hidden />
+      <button type="button" role="radio" aria-checked={!v} className={!v ? 'on' : ''} onClick={() => setVisualsOnly(false)}>
+        <IconLyrics />
+        <span>
+          <b>Lyrics</b>
+          <small>Words on screen</small>
+        </span>
+      </button>
+      <button type="button" role="radio" aria-checked={v} className={v ? 'on' : ''} onClick={() => setVisualsOnly(true)}>
+        <IconBars />
+        <span>
+          <b>Visuals</b>
+          <small>Just the music</small>
+        </span>
+      </button>
+    </div>
+  );
+}
+
+/** "Flash on the beat" (calm flashes off). Warns once about flashing lights. */
+export function FlashRow() {
+  const calm = useApp().settings.calmFlashes;
+  return <OptRow title="Flash on the beat" sub={calm ? 'Off: beat hits are gentle pulses.' : FLASH_WARNING} on={!calm} onChange={setFlashOnBeat} />;
 }
 
 const REPEAT_NEXT = { off: 'context', context: 'track', track: 'off' } as const;
@@ -231,8 +269,11 @@ function Transport() {
 
 function StyleCarousel() {
   const s = useApp();
-  const list = s.styles;
-  const idx = Math.max(0, list.findIndex((x) => x.id === s.settings.styleId));
+  const visuals = s.settings.visualsOnly;
+  // Visuals-only mode: the card cycles the beat-only scenes ('auto' = picked by mood on the PC).
+  const list = useMemo(() => (visuals ? s.styles.filter(isBeatStyle) : s.styles), [visuals, s.styles]);
+  const auto = visuals && s.settings.noLyricsStyle === 'auto';
+  const idx = Math.max(0, list.findIndex((x) => x.id === (visuals ? s.settings.noLyricsStyle : s.settings.styleId)));
   const cur = list[idx];
   const [dx, setDx] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -257,9 +298,9 @@ function StyleCarousel() {
     <section className="card tight style-card">
       <div className="card-head" style={{ padding: '2px 4px 0' }}>
         <div>
-          <div className="label">Style · {n ? idx + 1 : 0} of {n}</div>
+          <div className="label">{visuals ? (auto ? `Visuals · ${n} scenes` : `Visual · ${n ? idx + 1 : 0} of ${n}`) : `Style · ${n ? idx + 1 : 0} of ${n}`}</div>
           <h2 className="h2" style={{ fontSize: 22 }}>
-            {cur?.name ?? '—'}
+            {auto ? 'Auto · by mood' : cur?.name ?? '—'}
           </h2>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
@@ -315,7 +356,7 @@ function StyleCarousel() {
         )}
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '10px 4px 2px' }}>
-        <span className="fine">Swipe the card to change style</span>
+        <span className="fine">{visuals ? 'Swipe the card to change visuals' : 'Swipe the card to change style'}</span>
         <div className="dots" aria-hidden>
           {Array.from({ length: win }, (_, i) => (
             <i key={first + i} className={first + i === idx ? 'on' : ''} />
@@ -327,6 +368,7 @@ function StyleCarousel() {
 }
 
 export function RemoteScreen() {
+  const visuals = useApp().settings.visualsOnly;
   return (
     <div className="stack">
       <TopBar />
@@ -336,7 +378,8 @@ export function RemoteScreen() {
         <LyricLine />
         <SeekBar />
         <Transport />
-        <SyncNudge />
+        <ModeSwitch />
+        {visuals ? <FlashRow /> : <SyncNudge />}
       </section>
       <section className="card">
         <div className="card-head">

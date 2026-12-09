@@ -3,12 +3,14 @@ import type { StyleInfo, Vibe } from '@lyricverse/shared';
 import { engine } from '../../lib/engine';
 import { useApp } from '../../lib/store';
 import { updateSettings } from '../../lib/settings';
-import { Chip, Icon, Section, Segmented, SliderField, Toggle } from '../ui';
+import { isBeatStyle } from '../../lib/mood';
+import { FLASH_WARNING, setFlashOnBeat, setVisualsOnly } from '../../lib/modes';
+import { Chip, Icon, Kbd, Section, Segmented, SliderField, Toggle } from '../ui';
 import { LivePreview } from '../LivePreview';
 
 type Filter = 'all' | 'fav' | Vibe;
 
-const VIBE_LABEL: Record<Vibe, string> = { hype: 'Hype', chill: 'Chill', paper: 'Paper', none: 'Beat only' };
+const VIBE_LABEL: Record<Vibe, string> = { hype: 'Hype', chill: 'Chill', paper: 'Paper', none: 'Visuals' };
 const VIBE_COLOR: Record<Vibe, string> = { hype: '#ff5a4e', chill: '#8ec5ff', paper: '#f4f1ec', none: '#a9b4c6' };
 
 export function StylesTab() {
@@ -16,6 +18,10 @@ export function StylesTab() {
   const favorites = useApp((s) => s.settings.favorites);
   const autoCycle = useApp((s) => s.settings.autoCycle);
   const matchMood = useApp((s) => s.settings.matchMood);
+  const visuals = useApp((s) => s.settings.visualsOnly);
+  const calm = useApp((s) => s.settings.calmFlashes);
+  const noLyricsStyle = useApp((s) => s.settings.noLyricsStyle);
+  const shownStyle = useApp((s) => s.shownStyle);
   const [filter, setFilter] = useState<Filter>('all');
   const [hover, setHover] = useState<string | null>(null);
   const styles = engine.styles;
@@ -35,10 +41,70 @@ export function StylesTab() {
   const toggleFav = (id: string) =>
     updateSettings((s) => ({ favorites: s.favorites.includes(id) ? s.favorites.filter((f) => f !== id) : [...s.favorites, id] }));
 
-  const current = styles.find((s) => s.id === styleId);
+  // In visuals-only mode the hero shows the scene on screen; otherwise the lyric style.
+  const current = styles.find((s) => s.id === (visuals ? shownStyle : styleId)) ?? styles.find((s) => s.id === styleId);
+  const lyricShown = shown.filter((s) => !isBeatStyle(s));
+  const beatShown = shown.filter(isBeatStyle);
+  const isActive = (s: StyleInfo) => (visuals ? isBeatStyle(s) && (noLyricsStyle === 'auto' ? s.id === shownStyle : s.id === noLyricsStyle) : s.id === styleId);
+  const grid = (list: StyleInfo[]) => (
+    <div className="grid grid-cols-2 gap-3.5">
+      {list.map((s, i) => (
+        <StyleCard
+          key={s.id}
+          info={s}
+          index={i}
+          active={isActive(s)}
+          fav={favorites.includes(s.id)}
+          live={hover === s.id && s.id !== current?.id}
+          onHover={(h) => setHover(h ? s.id : null)}
+          onPick={() => engine.setStyle(s.id)}
+          onFav={() => toggleFav(s.id)}
+        />
+      ))}
+    </div>
+  );
+  const visualsSection = beatShown.length > 0 && (
+    <section className="flex flex-col gap-3">
+      <header className="flex items-end justify-between gap-3">
+        <div>
+          <h3 className="font-display text-[20px] leading-none font-black tracking-[-0.02em] italic">Visuals</h3>
+          <p className="mt-1 text-[12.5px] text-muted">No words, just the music. Used in visuals-only mode and for songs without synced lyrics.</p>
+        </div>
+        <Toggle
+          bare
+          label="Pick visuals by mood"
+          checked={noLyricsStyle === 'auto'}
+          onChange={(v) => updateSettings({ noLyricsStyle: v ? 'auto' : current && isBeatStyle(current) ? current.id : beatShown[0].id })}
+        />
+      </header>
+      <p className="-mt-1 text-[12px] text-muted">
+        {noLyricsStyle === 'auto' ? 'Matching the mood of each song (switch on the right). Pick one to keep it.' : 'Kept for every song. Flip the switch to match the mood instead.'}
+      </p>
+      {grid(beatShown)}
+    </section>
+  );
 
   return (
     <div className="flex flex-col gap-5">
+      <Section title="Mode" hint="Show the words, or just play visuals that move to the music.">
+        <Segmented<'lyrics' | 'visuals'>
+          label="Mode"
+          cols={2}
+          value={visuals ? 'visuals' : 'lyrics'}
+          onChange={(v) => setVisualsOnly(v === 'visuals')}
+          options={[
+            { value: 'lyrics', label: 'Show lyrics' },
+            { value: 'visuals', label: 'Visuals only' },
+          ]}
+        />
+        {visuals && (
+          <Toggle label="Flash on the beat" hint={calm ? 'Off: beat hits are gentle pulses.' : FLASH_WARNING} checked={!calm} onChange={(v) => setFlashOnBeat(v)} />
+        )}
+        <p className="text-[12px] text-muted">
+          Shortcut: <Kbd>V</Kbd>
+        </p>
+      </Section>
+
       {current && (
         <div className="rise relative overflow-hidden rounded-[26px] border border-white/10 bg-black shadow-[0_30px_60px_-30px_rgba(0,0,0,0.8)]">
           <div className="relative aspect-[16/8]">
@@ -47,7 +113,7 @@ export function StylesTab() {
             <div className="absolute inset-x-5 bottom-4 flex items-end justify-between gap-3">
               <div>
                 <div className="mb-1 flex items-center gap-2 text-[11px] font-bold tracking-[0.18em] text-accent uppercase">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" /> On screen now
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" /> {visuals ? 'Visuals on screen now' : 'On screen now'}
                 </div>
                 <div className="font-display text-[30px] leading-none font-black tracking-[-0.03em] italic">{current.name}</div>
                 <p className="mt-1.5 max-w-[46ch] text-[13px] text-ink/75">{current.description}</p>
@@ -82,25 +148,19 @@ export function StylesTab() {
         <p className="rounded-2xl bg-white/5 p-4 text-[14px] text-muted">No styles here yet. Tap the heart on any style to add it to your favorites.</p>
       )}
 
-      <div className="grid grid-cols-2 gap-3.5">
-        {shown.map((s, i) => (
-          <StyleCard
-            key={s.id}
-            info={s}
-            index={i}
-            active={s.id === styleId}
-            fav={favorites.includes(s.id)}
-            live={hover === s.id && s.id !== styleId}
-            onHover={(h) => setHover(h ? s.id : null)}
-            onPick={() => engine.setStyle(s.id)}
-            onFav={() => toggleFav(s.id)}
-          />
-        ))}
-      </div>
+      {visuals && visualsSection}
+      {lyricShown.length > 0 && (
+        <section className="flex flex-col gap-3">
+          {beatShown.length > 0 && <h3 className="font-display text-[20px] leading-none font-black tracking-[-0.02em] italic">{visuals ? 'Lyric styles' : 'Lyrics'}</h3>}
+          {visuals && <p className="-mt-1 text-[12.5px] text-muted">Picking one of these switches back to lyrics.</p>}
+          {grid(lyricShown)}
+        </section>
+      )}
+      {!visuals && visualsSection}
 
       <Section
         title="Auto-cycle"
-        hint="Let Lyricverse change the style for you."
+        hint={visuals ? 'Let Lyricverse change the visuals for you.' : 'Let Lyricverse change the style for you.'}
         aside={<Toggle bare label="Auto-cycle" checked={autoCycle.enabled} onChange={(v) => updateSettings({ autoCycle: { enabled: v } })} />}
       >
         <div className={`flex flex-col gap-4 transition-opacity ${autoCycle.enabled ? '' : 'pointer-events-none opacity-40'}`}>

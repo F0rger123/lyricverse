@@ -7,7 +7,7 @@ const STATUS: Record<LyricStatus, { label: string; tone: string }> = {
   idle: { label: 'Nothing playing', tone: 'text-muted' },
   loading: { label: 'Looking for lyrics', tone: 'text-ink' },
   synced: { label: 'Synced lyrics', tone: 'text-good' },
-  plain: { label: 'Plain lyrics, timing is estimated', tone: 'text-accent' },
+  plain: { label: "Lyrics aren't synced for this song, showing beat scenes", tone: 'text-muted' },
   none: { label: 'No lyrics found, showing beat scenes', tone: 'text-muted' },
   instrumental: { label: 'Instrumental, showing beat scenes', tone: 'text-muted' },
   error: { label: 'Lyrics service unreachable, showing beat scenes', tone: 'text-danger' },
@@ -17,9 +17,10 @@ export function LyricsTab() {
   const lyrics = useApp((s) => s.settings.lyrics);
   const status = useApp((s) => s.lyricStatus);
   const lyric = useApp((s) => s.lyric);
+  const visuals = useApp((s) => s.settings.visualsOnly);
   const offset = lyrics.offsetMs;
   const setOffset = (v: number) => updateSettings({ lyrics: { offsetMs: Math.max(-OFFSET_LIMIT_MS, Math.min(OFFSET_LIMIT_MS, Math.round(v))) } });
-  const st = STATUS[status];
+  const st = visuals ? { label: 'Visuals only: lyrics are hidden (press V to show them)', tone: 'text-sky' } : STATUS[status];
 
   return (
     <div className="flex flex-col gap-4">

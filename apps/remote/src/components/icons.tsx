@@ -174,3 +174,15 @@ export const IconDownload = ({ size = 20, ...p }: P) => (
     <path d="M12 3v12M7 10l5 5 5-5M4 20h16" />
   </svg>
 );
+export const IconLyrics = ({ size = 22, ...p }: P) => (
+  <svg {...base(size, p)}>
+    <path d="M4 6h16M4 11h10M4 16h7" />
+    <circle cx="17" cy="17.5" r="2" />
+    <path d="M19 17.5V11l2 .8" />
+  </svg>
+);
+export const IconBars = ({ size = 22, ...p }: P) => (
+  <svg {...base(size, p)}>
+    <path d="M4 10v4M8 6.5v11M12 3.5v17M16 7.5v9M20 10.5v3" />
+  </svg>
+);

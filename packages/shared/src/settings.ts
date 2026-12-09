@@ -101,6 +101,8 @@ export interface Settings {
   intro: boolean;
   /** Photosensitive-safe: no full-screen flashes or strobing; beat hits become gentle pulses. */
   calmFlashes: boolean;
+  /** Visuals only: never show lyrics, always play beat-driven scenes (noLyricsStyle picks which). */
+  visualsOnly: boolean;
   /** When a song has no lyrics, switch straight to a beat scene with this style id ('auto' = pick by mood). */
   noLyricsStyle: string;
   /** Install app updates by themselves (PC restarts into the new version when no music is playing). */
@@ -148,6 +150,7 @@ export const DEFAULT_SETTINGS: Settings = {
   phone: { beatHaptics: false, hapticStrength: 0.8 },
   intro: true,
   calmFlashes: true,
+  visualsOnly: false,
   noLyricsStyle: 'auto',
   autoUpdate: true,
   presets: [],

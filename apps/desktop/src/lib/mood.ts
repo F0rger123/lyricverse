@@ -33,13 +33,56 @@ export class MoodMeter {
   }
 }
 
-/** Beat-only style for a song without lyrics. `choice` is settings.noLyricsStyle ('auto' = by mood). */
-export function pickNoLyricsStyle(choice: string, styles: StyleInfo[], mood: { hype: boolean; chill: boolean } | null): string | null {
-  const has = (id: string) => styles.some((s) => s.id === id);
-  if (choice && choice !== 'auto' && has(choice)) return choice;
-  const want = mood?.hype ? 'spectrum' : mood?.chill ? 'aurorafield' : 'pulse';
-  if (has(want)) return want;
-  return styles.find((s) => s.vibes.includes('none'))?.id ?? null;
+/** A beat-only scene: shows no lyrics, just the music (vibes include 'none'). */
+export function isBeatStyle(s: StyleInfo): boolean {
+  return s.vibes.includes('none');
+}
+
+/** Beat-only scenes that suit the mood (their other vibes say hype / chill). All of them when the mood is unknown. */
+function moodPool(beat: StyleInfo[], mood: { hype: boolean; chill: boolean } | null): StyleInfo[] {
+  if (!mood || (!mood.hype && !mood.chill)) return beat;
+  const want = mood.hype ? 'hype' : 'chill';
+  const m = beat.filter((s) => s.vibes.includes(want));
+  return m.length ? m : beat;
+}
+
+/**
+ * Beat-only style for a song without lyrics (or visuals-only mode). `choice` is settings.noLyricsStyle
+ * ('auto' = by mood). Picks from every beat-only style in the registry, so new visualizers join in by
+ * themselves. `keep`: the scene already up stays when it still suits the mood.
+ */
+export function pickNoLyricsStyle(
+  choice: string,
+  styles: StyleInfo[],
+  mood: { hype: boolean; chill: boolean } | null,
+  keep?: string,
+): string | null {
+  if (choice && choice !== 'auto' && styles.some((s) => s.id === choice)) return choice;
+  const beat = styles.filter(isBeatStyle);
+  if (!beat.length) {
+    // Fallbacks for an older style pack.
+    return ['pulse', 'aurorafield', 'spectrum'].find((id) => styles.some((s) => s.id === id)) ?? null;
+  }
+  const pool = moodPool(beat, mood);
+  if (keep && pool.some((s) => s.id === keep)) return keep;
+  return pool[Math.floor(Math.random() * pool.length)].id;
+}
+
+/** Auto-cycle in visuals-only mode: another beat-only scene (favorites / mood respected when they leave a choice). */
+export function pickVisualStyle(settings: Settings, styles: StyleInfo[], mood: MoodMeter | null, current: string): string | null {
+  let pool = styles.filter(isBeatStyle);
+  const others = (list: StyleInfo[]) => list.filter((s) => s.id !== current);
+  if (settings.autoCycle.favoritesOnly) {
+    const fav = pool.filter((s) => settings.favorites.includes(s.id));
+    if (others(fav).length) pool = fav;
+  }
+  if (settings.matchMood && mood?.ready) {
+    const m = moodPool(pool, { hype: mood.hype, chill: mood.chill });
+    if (others(m).length) pool = m;
+  }
+  const from = others(pool).length ? others(pool) : pool;
+  if (!from.length) return null;
+  return from[Math.floor(Math.random() * from.length)].id;
 }
 
 export function stylePool(settings: Settings, styles: StyleInfo[]): StyleInfo[] {

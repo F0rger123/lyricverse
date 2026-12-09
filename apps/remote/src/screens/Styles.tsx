@@ -6,6 +6,8 @@ import { TopBar } from '../components/Chrome';
 import { StylePreview } from '../components/StylePreview';
 import { Chips, OptRow, Seg, Slider } from '../components/ui';
 import { IconHeart } from '../components/icons';
+import { isBeatStyle, setVisualsOnly } from '../lib/modes';
+import { FlashRow } from './Remote';
 
 type Filter = 'all' | 'fav' | Vibe;
 
@@ -31,7 +33,7 @@ function StyleTile({ info, current, fav, text }: { info: StyleInfo; current: boo
       <div className="meta">
         <div style={{ minWidth: 0 }}>
           <b>{info.name}</b>
-          <small>{info.vibes.filter((v) => v !== 'none').join(' · ') || (info.vibes.includes('none') ? 'no lyrics' : '')}</small>
+          <small>{info.vibes.includes('none') ? ['visuals', ...info.vibes.filter((v) => v !== 'none')].join(' · ') : info.vibes.join(' · ')}</small>
         </div>
         <button
           type="button"
@@ -76,6 +78,53 @@ export function StylesScreen() {
 
   const shown = list.filter((x) => (filter === 'all' ? true : filter === 'fav' ? favs.includes(x.id) : x.vibes.includes(filter)));
   const text = s.lyric.line || (s.demo ? 'Demo' : 'Lyricverse');
+  const visuals = st.visualsOnly;
+  const isCurrent = (x: StyleInfo) => (visuals ? x.id === st.noLyricsStyle : x.id === st.styleId);
+  const beatShown = shown.filter(isBeatStyle);
+  const lyricShown = shown.filter((x) => !isBeatStyle(x));
+  const grid = (items: StyleInfo[]) => (
+    <div className="style-grid">
+      {items.map((x) => (
+        <StyleTile key={x.id} info={x} current={isCurrent(x)} fav={favs.includes(x.id)} text={visuals || isBeatStyle(x) ? x.name : text} />
+      ))}
+    </div>
+  );
+  const visualsBlock = beatShown.length > 0 && (
+    <>
+      <div className="vis-head">
+        <div>
+          <div className="label">{beatShown.length} scenes · no words</div>
+          <h2 className="h2">
+            <em>Visuals</em>
+          </h2>
+        </div>
+      </div>
+      <section className="card" style={{ paddingTop: 6, paddingBottom: 6 }}>
+        <OptRow
+          title="Pick visuals by mood"
+          sub={st.noLyricsStyle === 'auto' ? 'A new scene for each song that fits its energy.' : 'Off: the scene you picked stays for every song.'}
+          on={st.noLyricsStyle === 'auto'}
+          onChange={(v) => patchSettings({ noLyricsStyle: v ? 'auto' : beatShown[0].id })}
+        />
+      </section>
+      {grid(beatShown)}
+    </>
+  );
+  const lyricBlock = lyricShown.length > 0 && (
+    <>
+      {beatShown.length > 0 && (
+        <div className="vis-head">
+          <div>
+            <div className="label">{visuals ? 'Tap one to show lyrics again' : `${lyricShown.length} styles`}</div>
+            <h2 className="h2">
+              Lyric <em>styles</em>
+            </h2>
+          </div>
+        </div>
+      )}
+      {grid(lyricShown)}
+    </>
+  );
 
   return (
     <div className="stack">
@@ -86,6 +135,18 @@ export function StylesScreen() {
           Pick a <em>look</em>
         </h1>
       </div>
+      <section className="card stack" style={{ gap: 4 }}>
+        <Seg<'lyrics' | 'visuals'>
+          label="Show lyrics or visuals only"
+          value={visuals ? 'visuals' : 'lyrics'}
+          onChange={(v) => setVisualsOnly(v === 'visuals')}
+          options={[
+            { id: 'lyrics', label: 'Show lyrics' },
+            { id: 'visuals', label: 'Visuals only' },
+          ]}
+        />
+        {visuals && <FlashRow />}
+      </section>
       <Chips<Filter>
         label="Filter styles"
         value={filter}
@@ -96,7 +157,7 @@ export function StylesScreen() {
           { id: 'hype', label: 'Hype', count: counts.hype },
           { id: 'chill', label: 'Chill', count: counts.chill },
           { id: 'paper', label: 'Paper', count: counts.paper },
-          { id: 'none', label: 'No lyrics', count: counts.none },
+          { id: 'none', label: 'Visuals', count: counts.none },
         ]}
       />
       <section className="card" style={{ paddingTop: 6, paddingBottom: 6 }}>
@@ -138,12 +199,16 @@ export function StylesScreen() {
         <p className="lead" style={{ textAlign: 'center', padding: '30px 10px' }}>
           {filter === 'fav' ? 'Tap the heart on any style to add it here.' : 'No styles here yet.'}
         </p>
+      ) : visuals ? (
+        <>
+          {visualsBlock}
+          {lyricBlock}
+        </>
       ) : (
-        <div className="style-grid">
-          {shown.map((x) => (
-            <StyleTile key={x.id} info={x} current={x.id === st.styleId} fav={favs.includes(x.id)} text={text} />
-          ))}
-        </div>
+        <>
+          {lyricBlock}
+          {visualsBlock}
+        </>
       )}
     </div>
   );

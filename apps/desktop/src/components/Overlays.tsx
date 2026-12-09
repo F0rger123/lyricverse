@@ -5,7 +5,7 @@ import { Icon } from './ui';
 
 const CHIP: Partial<Record<LyricStatus, { text: string; sticky?: boolean }>> = {
   loading: { text: 'Finding lyrics', sticky: true },
-  plain: { text: 'Lyrics without timing, spacing them out' },
+  plain: { text: "Lyrics aren't synced for this song" },
   none: { text: 'No lyrics found, beat mode' },
   instrumental: { text: 'Instrumental, beat mode' },
   error: { text: 'Lyrics offline, beat mode' },
@@ -17,8 +17,10 @@ export function StatusChip() {
   const playing = useApp((s) => s.np?.playing ?? true);
   const hasNp = useApp((s) => s.np !== null);
   const deck = useApp((s) => s.transport);
+  const visuals = useApp((s) => s.settings.visualsOnly);
   const [visible, setVisible] = useState(false);
-  const info = CHIP[status];
+  // Visuals-only mode never shows lyrics, so lyric status would only be noise.
+  const info = visuals ? undefined : CHIP[status];
 
   useEffect(() => {
     if (!info) {
@@ -56,7 +58,7 @@ function Pill({ show, children }: { show: boolean; children: ReactNode }) {
   return (
     <div
       className={`flex items-center gap-2 rounded-full border border-line bg-panel/90 px-3.5 py-1.5 text-[12.5px] font-semibold text-ink/85 backdrop-blur-xl transition-all duration-500 ease-[cubic-bezier(.22,1,.36,1)] ${
-        show ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-3 opacity-0'
+        show ? 'translate-y-0 opacity-100' : 'pointer-events-none invisible translate-y-3 opacity-0'
       }`}
     >
       {children}
@@ -72,7 +74,9 @@ export function NowPlayingCard() {
   const [shownKey, setShownKey] = useState('');
   const [show, setShow] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  usePulse(ref);
+  const shown = show && !deck;
+  // The cover pulse runs only while the card is on screen.
+  usePulse(ref, shown);
 
   useEffect(() => {
     if (!key) {
@@ -92,7 +96,7 @@ export function NowPlayingCard() {
     <div
       ref={ref}
       className={`chrome pointer-events-none fixed right-8 bottom-8 z-30 flex max-w-[min(520px,60vw)] items-center gap-4 rounded-[24px] border border-white/10 bg-panel/90 p-3 pr-6 backdrop-blur-xl transition-all duration-700 ease-[cubic-bezier(.22,1,.36,1)] ${
-        show && !deck ? 'translate-x-0 opacity-100' : 'translate-x-[30px] opacity-0'
+        shown ? 'translate-x-0 opacity-100' : 'invisible translate-x-[30px] opacity-0'
       }`}
       style={{ boxShadow: '0 18px 44px -22px rgba(0,0,0,.7)' }}
     >
@@ -136,7 +140,7 @@ export function Toasts() {
           </span>
           <div className="min-w-0 flex-1">
             <div className="text-[14px] font-bold text-ink">{t.title}</div>
-            {t.body && <div className="truncate text-[12.5px] text-muted">{t.body}</div>}
+            {t.body && <div className="line-clamp-2 text-[12.5px] text-muted">{t.body}</div>}
           </div>
           {t.action && (
             <button

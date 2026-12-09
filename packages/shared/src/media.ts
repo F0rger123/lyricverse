@@ -17,8 +17,8 @@ export interface NowPlaying {
   durationMs: number;
   /**
    * Song position (ms) at the instant `positionAt`. Already extrapolated from the Windows
-   * timeline snapshot (Spotify refreshes that only every ~4.5 s), and corrected by the
-   * Spotify Web API when linked. Clamped to 0..durationMs.
+   * timeline snapshot (Spotify refreshes that only every ~4.5 s). The Spotify Web API is only a
+   * fallback when Windows has no snapshot, a stale one, or the wrong play state. Clamped to 0..durationMs.
    */
   positionMs: number;
   /**
@@ -46,10 +46,23 @@ export interface AudioFrame {
   beat: boolean;
   /** Beat strength 0..1 when `beat` is true. */
   beatStrength: number;
-  /** Estimated tempo, 0 if unknown. */
+  /** Estimated tempo (70..180), 0 if unknown. From onset autocorrelation over the last ~8 s. */
   bpm: number;
-  /** 32 spectrum bins 0..1, low to high. */
+  /**
+   * 32 log-spaced bands, 30 Hz..16 kHz, low to high, each 0..1 (dB over a 48 dB range below
+   * a slowly falling peak). Every band is its own value (no repeated low bins).
+   */
   spectrum: number[];
+  /**
+   * 0..1 position inside the current beat on the tempo grid: 0 on the beat, rising to 1 just
+   * before the next one. Use it to lock animation to the grid. 0 when `bpm` is 0.
+   * Optional: older backends don't send it.
+   */
+  beatPhase?: number;
+  /** 0..1 confidence in `bpm` (and `beatPhase`). 0 when `bpm` is 0. Optional. */
+  bpmConfidence?: number;
+  /** 0..1 onset strength this frame (how much new sound just started), normalized to recent peaks. Optional. */
+  onset?: number;
 }
 
 export interface VolumeState {

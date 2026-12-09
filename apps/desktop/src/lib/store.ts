@@ -68,6 +68,8 @@ export interface AppState {
   transport: boolean;
   /** Lyrics are being shown in a beat scene because the song has none (or they are still loading). */
   beatMode: boolean;
+  /** Style id actually on the stage right now (lyric style, beat scene or idle scene). */
+  shownStyle: string;
 }
 
 let state: AppState = {
@@ -90,6 +92,7 @@ let state: AppState = {
   library: false,
   transport: false,
   beatMode: false,
+  shownStyle: '',
 };
 
 type Listener = (next: AppState, prev: AppState) => void;
@@ -109,11 +112,11 @@ export function subscribe(l: Listener): () => void {
   return () => listeners.delete(l);
 }
 
+/** React subscription (stable function: an inline one made React re-subscribe on every render). */
+const subscribeReact = (cb: () => void) => subscribe(cb);
+
 export function useApp<T>(selector: (s: AppState) => T): T {
-  return useSyncExternalStore(
-    (cb) => subscribe(cb),
-    () => selector(state),
-  );
+  return useSyncExternalStore(subscribeReact, () => selector(state));
 }
 
 let toastId = 1;

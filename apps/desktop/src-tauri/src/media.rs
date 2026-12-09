@@ -8,8 +8,12 @@
 //! refreshes it about every 4.5 s and on events (seek, pause, new song), so the live position
 //! is Position + (now - LastUpdatedTime) * rate while playing. Measured against Spotify this is
 //! exact to about 1 ms between snapshots. `positionAt` is the epoch ms that `positionMs` is
-//! true for, so the UI keeps extrapolating between events. When the Spotify Web API is linked,
-//! its position sample is used instead whenever it is newer than the Windows snapshot.
+//! true for, so the UI keeps extrapolating between events.
+//!
+//! The Windows clock is the source of truth. The Spotify Web API's `progress_ms` is often off by
+//! hundreds of ms to seconds, so it is used only when Windows can't be trusted (see `pick_clock`).
+//! Set LYRICVERSE_TIMING_LOG=1 to log which clock was used and how far apart they are
+//! (stderr and %TEMP%\lyricverse-timing.log).
 
 use crate::types::{now_ms, Emitter, ExtClock, NowPlaying};
 use parking_lot::Mutex;
@@ -130,6 +134,143 @@ pub fn start(emit: Emitter) -> MediaHandle {
         })
         .expect("spawn media thread");
     MediaHandle { current, ext, tx }
+}
+
+// ---------------------------------------------------------------------------
+// Which clock to trust.
+// ---------------------------------------------------------------------------
+
+/// The Windows timeline: `position_ms` is already extrapolated to `now`; `snapshot_at` is the
+/// epoch ms of the last snapshot (0 = Windows gave none).
+#[derive(Debug, Clone, Copy)]
+pub struct WinClock {
+    pub position_ms: i64,
+    pub playing: bool,
+    pub snapshot_at: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClockSource {
+    /// The Windows media timeline (normal case).
+    Windows,
+    /// Web API: Windows has no timeline snapshot at all.
+    WebNoSnapshot,
+    /// Web API: Windows' play state has disagreed with a newer Web API sample for > 1.5 s
+    /// (Windows is slow to report a resume or pause).
+    WebPlayState,
+    /// Web API: Windows says playing but its snapshot is more than 8 s old.
+    WebStale,
+}
+
+impl ClockSource {
+    pub fn name(self) -> &'static str {
+        match self {
+            ClockSource::Windows => "windows",
+            ClockSource::WebNoSnapshot => "web:no-snapshot",
+            ClockSource::WebPlayState => "web:play-state",
+            ClockSource::WebStale => "web:stale-snapshot",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClockPick {
+    pub position_ms: i64,
+    pub playing: bool,
+    pub source: ClockSource,
+}
+
+/// How long Windows and the Web API may disagree on playing/paused before the Web API wins.
+pub const PLAY_STATE_GRACE_MS: i64 = 1500;
+/// A Windows snapshot older than this while playing is treated as stale (Spotify normally
+/// refreshes it every ~4.5 s and on every event).
+pub const STALE_SNAPSHOT_MS: i64 = 8000;
+
+/// Web API position extrapolated to `now`.
+pub fn ext_position(now: i64, x: &ExtClock) -> i64 {
+    if x.playing {
+        x.position_ms + (now - x.at_ms).max(0)
+    } else {
+        x.position_ms
+    }
+}
+
+/// Pick the clock. Windows is exact (measured to ~1 ms) and is always used, except:
+/// - no Windows snapshot at all -> Web API position (Windows play state kept);
+/// - Windows' play state has disagreed with a *newer* Web API sample for more than 1.5 s
+///   -> Web API position and play state;
+/// - Windows says playing but its snapshot is older than 8 s, and a newer Web API sample agrees
+///   it is playing -> Web API position.
+///
+/// `ext` must already be checked to be the same song and recent. `disagree_since` is the epoch ms
+/// since which the play states have disagreed (only counting Web API samples newer than the
+/// Windows snapshot), or None.
+pub fn pick_clock(now: i64, win: WinClock, ext: Option<&ExtClock>, disagree_since: Option<i64>) -> ClockPick {
+    let windows = ClockPick { position_ms: win.position_ms, playing: win.playing, source: ClockSource::Windows };
+    let Some(x) = ext else { return windows };
+    if win.snapshot_at <= 0 {
+        return ClockPick { position_ms: ext_position(now, x), playing: win.playing, source: ClockSource::WebNoSnapshot };
+    }
+    let newer = x.at_ms > win.snapshot_at;
+    if newer && x.playing != win.playing && disagree_since.map(|d| now - d > PLAY_STATE_GRACE_MS).unwrap_or(false) {
+        return ClockPick { position_ms: ext_position(now, x), playing: x.playing, source: ClockSource::WebPlayState };
+    }
+    if newer && win.playing && x.playing && now - win.snapshot_at > STALE_SNAPSHOT_MS {
+        return ClockPick { position_ms: ext_position(now, x), playing: true, source: ClockSource::WebStale };
+    }
+    windows
+}
+
+/// LYRICVERSE_TIMING_LOG=1: one line a second (and on every source change) with the source used
+/// and the Web API minus Windows delta.
+#[derive(Default)]
+struct TimingLog {
+    last_at: i64,
+    last_source: Option<ClockSource>,
+    file: Option<std::fs::File>,
+    opened: bool,
+}
+
+impl TimingLog {
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn log(&mut self, now: i64, title: &str, win: &WinClock, ext: Option<&ExtClock>, pick: &ClockPick) {
+        if self.last_source == Some(pick.source) && now - self.last_at < 1000 {
+            return;
+        }
+        self.last_at = now;
+        self.last_source = Some(pick.source);
+        let ext_txt = match ext {
+            Some(x) => format!(
+                "web={} web_playing={} web_age={}ms delta(web-win)={:+}ms",
+                ext_position(now, x),
+                x.playing,
+                now - x.at_ms,
+                ext_position(now, x) - win.position_ms
+            ),
+            None => "web=none".into(),
+        };
+        let snap_age = if win.snapshot_at > 0 { format!("{}ms", now - win.snapshot_at) } else { "none".into() };
+        let line = format!(
+            "[timing] {now} source={} pos={} win={} win_playing={} snapshot_age={snap_age} {ext_txt} \"{title}\"",
+            pick.source.name(),
+            pick.position_ms,
+            win.position_ms,
+            win.playing,
+        );
+        eprintln!("{line}");
+        if !self.opened {
+            self.opened = true;
+            self.file = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(std::env::temp_dir().join("lyricverse-timing.log"))
+                .ok();
+        }
+        if let Some(f) = self.file.as_mut() {
+            use std::io::Write;
+            let _ = writeln!(f, "{line}");
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -347,6 +488,10 @@ mod win {
         let mut cover: Option<(String, Vec<String>)> = None;
         let mut cover_tries = 0u32;
         let mut last_cover_try = Instant::now() - Duration::from_secs(10);
+        // Timing source state.
+        let mut disagree_since: Option<i64> = None;
+        let timing_log = std::env::var("LYRICVERSE_TIMING_LOG").map(|v| v == "1").unwrap_or(false);
+        let mut timing_logger = TimingLog::default();
 
         loop {
             // Handle commands (also acts as the 250 ms sleep).
@@ -426,17 +571,31 @@ mod win {
                 } else {
                     now = now_ms();
                 }
-                // Spotify Web API sample: use it when it is for this song and newer than the
-                // Windows snapshot (e.g. Windows hasn't refreshed yet after a resume).
+                // Windows is the clock. The Spotify Web API sample is only a fallback (pick_clock).
+                let mut playing = playing;
                 if source_for(&p.app_id, &title, &artist) == "spotify" {
-                    if let Some(x) = ext.lock().clone() {
-                        let same = !x.title.is_empty()
+                    let x = ext.lock().clone().filter(|x| {
+                        !x.title.is_empty()
                             && x.title.trim().eq_ignore_ascii_case(title.trim())
-                            && (duration_ms == 0 || x.duration_ms == 0 || (x.duration_ms - duration_ms).abs() <= 2500);
-                        if same && x.playing == playing && x.at_ms > snapshot_at && now - x.at_ms < 30_000 {
-                            position_ms = if playing { x.position_ms + (now - x.at_ms) } else { x.position_ms };
-                        }
+                            && (duration_ms == 0 || x.duration_ms == 0 || (x.duration_ms - duration_ms).abs() <= 2500)
+                            && now - x.at_ms < 30_000
+                    });
+                    // How long Windows and a newer Web API sample have disagreed on playing/paused.
+                    let disagree = x.as_ref().map(|x| x.playing != playing && x.at_ms > snapshot_at).unwrap_or(false);
+                    if disagree {
+                        disagree_since.get_or_insert(now);
+                    } else {
+                        disagree_since = None;
                     }
+                    let win = WinClock { position_ms, playing, snapshot_at };
+                    let pick = pick_clock(now, win, x.as_ref(), disagree_since);
+                    if timing_log {
+                        timing_logger.log(now, &title, &win, x.as_ref(), &pick);
+                    }
+                    position_ms = pick.position_ms;
+                    playing = pick.playing;
+                } else {
+                    disagree_since = None;
                 }
                 if duration_ms > 0 {
                     position_ms = position_ms.clamp(0, duration_ms);
@@ -521,5 +680,71 @@ mod win {
                 last_emit_at = Instant::now();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ext(pos: i64, at: i64, playing: bool) -> ExtClock {
+        ExtClock { title: "Song".into(), duration_ms: 200_000, position_ms: pos, at_ms: at, playing }
+    }
+
+    #[test]
+    fn windows_wins_when_healthy() {
+        let now = 1_000_000;
+        // Web API is newer than the snapshot and 700 ms off: still Windows.
+        let win = WinClock { position_ms: 50_000, playing: true, snapshot_at: now - 3000 };
+        let x = ext(50_700 - 1000, now - 1000, true);
+        let p = pick_clock(now, win, Some(&x), None);
+        assert_eq!(p.source, ClockSource::Windows);
+        assert_eq!(p.position_ms, 50_000);
+        assert!(p.playing);
+    }
+
+    #[test]
+    fn no_snapshot_uses_web() {
+        let now = 1_000_000;
+        let win = WinClock { position_ms: 0, playing: true, snapshot_at: 0 };
+        let x = ext(10_000, now - 500, true);
+        let p = pick_clock(now, win, Some(&x), None);
+        assert_eq!(p.source, ClockSource::WebNoSnapshot);
+        assert_eq!(p.position_ms, 10_500);
+    }
+
+    #[test]
+    fn play_state_disagreement_needs_grace() {
+        let now = 1_000_000;
+        // Windows still says paused after a resume; the newer Web API sample says playing.
+        let win = WinClock { position_ms: 30_000, playing: false, snapshot_at: now - 20_000 };
+        let x = ext(30_400, now - 400, true);
+        let early = pick_clock(now, win, Some(&x), Some(now - 1000));
+        assert_eq!(early.source, ClockSource::Windows);
+        let late = pick_clock(now, win, Some(&x), Some(now - 1600));
+        assert_eq!(late.source, ClockSource::WebPlayState);
+        assert!(late.playing);
+        assert_eq!(late.position_ms, 30_800);
+        // An older Web API sample never overrides a newer Windows snapshot (e.g. just paused).
+        let win = WinClock { position_ms: 30_000, playing: false, snapshot_at: now - 100 };
+        let x = ext(29_000, now - 2500, true);
+        assert_eq!(pick_clock(now, win, Some(&x), Some(now - 5000)).source, ClockSource::Windows);
+    }
+
+    #[test]
+    fn stale_snapshot_uses_web() {
+        let now = 1_000_000;
+        let win = WinClock { position_ms: 90_000, playing: true, snapshot_at: now - 9000 };
+        let x = ext(89_000, now - 800, true);
+        let p = pick_clock(now, win, Some(&x), None);
+        assert_eq!(p.source, ClockSource::WebStale);
+        assert_eq!(p.position_ms, 89_800);
+        // 7 s old is fine.
+        let win = WinClock { snapshot_at: now - 7000, ..win };
+        assert_eq!(pick_clock(now, win, Some(&x), None).source, ClockSource::Windows);
+        // Paused with an old snapshot is normal.
+        let win = WinClock { playing: false, snapshot_at: now - 60_000, ..win };
+        let x = ext(89_000, now - 800, false);
+        assert_eq!(pick_clock(now, win, Some(&x), None).source, ClockSource::Windows);
     }
 }

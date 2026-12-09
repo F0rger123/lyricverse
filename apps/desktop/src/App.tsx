@@ -13,11 +13,15 @@ import { SettingsPanel } from './components/SettingsPanel';
 import { WindowChrome } from './components/WindowChrome';
 import { Transport, media } from './components/Transport';
 import { Library } from './components/Library';
+import { toggleVisuals, watchFlashWarning } from './lib/modes';
 
 const query = new URLSearchParams(location.search);
 const panelParam = query.get('panel') as TabId | null;
 /** Dev: ?library opens the Spotify library drawer on start. */
 const libraryParam = import.meta.env.DEV && query.has('library');
+/** Dev: ?visuals=1 starts in visuals-only mode, ?flashwarn shows the first-time flash warning. */
+const visualsParam = import.meta.env.DEV && query.get('visuals') === '1';
+const flashWarnParam = import.meta.env.DEV && query.has('flashwarn');
 
 export function App() {
   const stageRef = useRef<HTMLDivElement>(null);
@@ -31,8 +35,13 @@ export function App() {
     let cancelled = false;
     (async () => {
       await initBackend();
-      const settings = await loadSettings();
+      let settings = await loadSettings();
       if (cancelled) return;
+      if (visualsParam) settings = { ...settings, visualsOnly: true };
+      if (flashWarnParam) {
+        settings = { ...settings, calmFlashes: true };
+        localStorage.removeItem('lyricverse.flashWarned');
+      }
       setState({ settings, settingsLoaded: true });
       await engine.start();
       if (stageRef.current) engine.mount(stageRef.current);
@@ -47,6 +56,7 @@ export function App() {
         }
       }
       setState({ introDone: true });
+      if (flashWarnParam) updateSettings({ calmFlashes: false });
       if (panelParam && TABS.some((t) => t.id === panelParam)) openPanel(panelParam);
       if (libraryParam) setLibrary(true);
       startAutoUpdates();
@@ -88,6 +98,9 @@ export function App() {
     }).then((u) => (off = u));
     return () => off?.();
   }, []);
+
+  // One-time photosensitivity note when flashes are turned on.
+  useEffect(() => watchFlashWarning(), []);
 
   // Tell the user how to get back when click-through turns on.
   useEffect(
@@ -131,6 +144,10 @@ export function App() {
         case 's':
         case 'S':
           togglePanel('styles');
+          break;
+        case 'v':
+        case 'V':
+          toggleVisuals();
           break;
         case 'p':
         case 'P':

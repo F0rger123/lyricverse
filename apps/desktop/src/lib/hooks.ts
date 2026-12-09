@@ -4,9 +4,11 @@ import { engine } from './engine';
 /**
  * Writes a beat pulse (1 on a beat, decaying to 0) and the smoothed energy into
  * CSS variables --pulse and --energy on the given element. No React re-renders.
+ * `active` false stops the per-frame loop (e.g. while the element is hidden).
  */
-export function usePulse(ref: RefObject<HTMLElement | null>) {
+export function usePulse(ref: RefObject<HTMLElement | null>, active = true) {
   useEffect(() => {
+    if (!active) return;
     let pulse = 0;
     let energy = 0;
     let target = 0;
@@ -34,5 +36,5 @@ export function usePulse(ref: RefObject<HTMLElement | null>) {
       engine.audioListeners.delete(onAudio);
       cancelAnimationFrame(raf);
     };
-  }, [ref]);
+  }, [ref, active]);
 }

@@ -3,6 +3,7 @@ import type { SpotifyStatus } from '@lyricverse/shared';
 import { api, errText, type MediaAction } from '../lib/backend';
 import { engine } from '../lib/engine';
 import { getState, setLibrary, setState, toast, useApp } from '../lib/store';
+import { setFlashOnBeat, setVisualsOnly } from '../lib/modes';
 import { Icon } from './ui';
 
 const IDLE_MS = 2000;
@@ -36,6 +37,8 @@ export function Transport() {
   const panel = useApp((s) => s.panel);
   const library = useApp((s) => s.library);
   const spotify = useApp((s) => s.spotify);
+  const visuals = useApp((s) => s.settings.visualsOnly);
+  const calm = useApp((s) => s.settings.calmFlashes);
   const [moving, setMoving] = useState(forceShow);
   const [hover, setHover] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -72,7 +75,7 @@ export function Transport() {
   return (
     <div
       className={`chrome fixed bottom-7 left-1/2 z-30 w-[min(940px,calc(100vw-48px))] -translate-x-1/2 transition-all duration-500 ease-[cubic-bezier(.22,1,.36,1)] ${
-        visible ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-6 opacity-0'
+        visible ? 'translate-y-0 opacity-100' : 'pointer-events-none invisible translate-y-6 opacity-0'
       }`}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
@@ -144,21 +147,52 @@ export function Transport() {
           </div>
 
           {/* right */}
-          <div className="flex items-center justify-end gap-2">
-            <button
-              onClick={() => setLibrary(true)}
-              title="Library (L)"
-              className="group flex items-center gap-2 rounded-full border border-white/12 bg-white/[0.06] py-2 pr-2 pl-3.5 text-[13px] font-bold text-ink/90 transition hover:border-accent/60 hover:text-accent"
-            >
-              <Icon name="library" size={17} stroke={2.1} />
-              Library
-              <span className="rounded-md bg-black/35 px-1.5 py-px font-mono text-[10.5px] text-muted group-hover:text-accent/80">L</span>
-            </button>
+          <div className="flex items-center justify-end gap-1.5">
+            <ModeSwitch visuals={visuals} />
+            {visuals && (
+              <DeckBtn label={calm ? 'Flash on the beat: off' : 'Flash on the beat: on'} active={!calm} onClick={() => setFlashOnBeat(calm)}>
+                <Icon name="bolt" size={18} stroke={2} filled={!calm} />
+              </DeckBtn>
+            )}
+            <DeckBtn label="Library (L)" onClick={() => setLibrary(true)}>
+              <Icon name="library" size={19} stroke={2.1} />
+            </DeckBtn>
           </div>
         </div>
 
-        <SeekBar durationMs={np.durationMs} onDrag={setDragging} />
+        <SeekBar durationMs={np.durationMs} onDrag={setDragging} active={visible} />
       </div>
+    </div>
+  );
+}
+
+/** Lyrics / Visuals switch (V). */
+function ModeSwitch({ visuals }: { visuals: boolean }) {
+  return (
+    <div role="radiogroup" aria-label="Lyrics or visuals only (V)" title="Lyrics or visuals only (V)" className="relative flex flex-none rounded-full border border-white/12 bg-black/30 p-1">
+      <span
+        aria-hidden
+        className={`absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-full bg-accent shadow-[0_4px_14px_-6px_rgba(0,0,0,0.7)] transition-transform duration-300 ease-[cubic-bezier(.2,1.4,.4,1)] ${
+          visuals ? 'translate-x-full' : ''
+        }`}
+      />
+      {(['lyrics', 'visuals'] as const).map((m) => {
+        const on = (m === 'visuals') === visuals;
+        return (
+          <button
+            key={m}
+            role="radio"
+            aria-checked={on}
+            onClick={() => setVisualsOnly(m === 'visuals')}
+            className={`relative z-10 flex w-[86px] items-center justify-center gap-1.5 rounded-full py-1.5 text-[13px] font-extrabold transition-colors duration-200 ${
+              on ? 'text-navy' : 'text-ink/70 hover:text-ink'
+            }`}
+          >
+            <Icon name={m === 'visuals' ? 'bars' : 'lyrics'} size={15} stroke={2.3} />
+            {m === 'visuals' ? 'Visuals' : 'Lyrics'}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -178,8 +212,12 @@ function DeckBtn({ label, onClick, children, active }: { label: string; onClick:
   );
 }
 
-/** Seek bar; the position is written straight to the DOM each frame (no React re-render). */
-function SeekBar({ durationMs, onDrag }: { durationMs: number; onDrag: (v: boolean) => void }) {
+/**
+ * Seek bar; the position is written straight to the DOM each frame (no React re-render),
+ * and only while the deck is on screen. Only transforms change per frame (no layout), and the
+ * time text only when the second changes.
+ */
+function SeekBar({ durationMs, onDrag, active }: { durationMs: number; onDrag: (v: boolean) => void; active: boolean }) {
   const fill = useRef<HTMLDivElement>(null);
   const knob = useRef<HTMLDivElement>(null);
   const cur = useRef<HTMLSpanElement>(null);
@@ -188,19 +226,22 @@ function SeekBar({ durationMs, onDrag }: { durationMs: number; onDrag: (v: boole
   const [hoverX, setHoverX] = useState<number | null>(null);
 
   useEffect(() => {
+    if (!active && drag.current === null) return;
     let raf = 0;
+    let text = '';
     const loop = () => {
       const d = durationMs;
       const pos = drag.current ?? engine.songPositionMs();
       const f = d > 0 ? Math.min(1, pos / d) : 0;
       if (fill.current) fill.current.style.transform = `scaleX(${f})`;
-      if (knob.current) knob.current.style.left = `${f * 100}%`;
-      if (cur.current) cur.current.textContent = fmtTime(pos);
+      if (knob.current && track.current) knob.current.style.setProperty('--x', `${f * track.current.clientWidth}px`);
+      const t = fmtTime(pos);
+      if (cur.current && t !== text) cur.current.textContent = text = t;
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [durationMs]);
+  }, [durationMs, active]);
 
   const at = (clientX: number) => {
     const r = track.current!.getBoundingClientRect();
@@ -247,10 +288,9 @@ function SeekBar({ durationMs, onDrag }: { durationMs: number; onDrag: (v: boole
         <div className="absolute inset-x-0 top-1/2 h-[5px] -translate-y-1/2 overflow-hidden rounded-full bg-white/12 transition-[height] duration-200 group-hover:h-[7px]">
           <div ref={fill} className="h-full origin-left rounded-full bg-accent" style={{ transform: 'scaleX(0)' }} />
         </div>
-        <div
-          ref={knob}
-          className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 scale-0 rounded-full bg-ink ring-[3px] ring-accent transition-transform duration-200 group-hover:scale-100"
-        />
+        <div ref={knob} className="pointer-events-none absolute top-1/2 left-0 h-0 w-0" style={{ transform: 'translateX(var(--x, 0px))' }}>
+          <div className="h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 scale-0 rounded-full bg-ink ring-[3px] ring-accent transition-transform duration-200 group-hover:scale-100" />
+        </div>
         {hoverX !== null && durationMs > 0 && (
           <div className="pointer-events-none absolute -top-6 -translate-x-1/2 rounded-md bg-black/70 px-1.5 py-0.5 text-[10.5px] text-ink" style={{ left: `${hoverX * 100}%` }}>
             {fmtTime(hoverX * durationMs)}

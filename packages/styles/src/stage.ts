@@ -111,7 +111,7 @@ export function createStageHandle(root: HTMLElement, opts: StageOptions): StageH
   const externalBg = () => o.look.background !== 'style';
   const paletteFor = (d: StyleDef) => computePalette(o.albumColors || [], d, o.look, externalBg());
   const calm = () => o.calmFlashes !== false;
-  const ctxFor = (d: StyleDef, p: Palette): StyleContext => ({ palette: p, look: o.look, fontFamily: fontFamily(), preview, showNextLine: o.showNextLine !== false, calmFlashes: calm() });
+  const ctxFor = (d: StyleDef, p: Palette): StyleContext => ({ palette: p, look: o.look, fontFamily: fontFamily(), preview, showNextLine: o.showNextLine !== false, calmFlashes: calm(), artDataUrl: o.artDataUrl ?? null });
 
   function mount(d: StyleDef): Slot {
     const s = h('div', 'lv-slot', null);
@@ -369,7 +369,7 @@ export function createStageHandle(root: HTMLElement, opts: StageOptions): StageH
       const prevStyle = o.styleId;
       const lookChanged = !!p.look || !!p.albumColors || p.styleId !== undefined;
       o = { ...o, ...p, look: p.look ? { ...o.look, ...p.look } : o.look, glow: p.glow ? { ...o.glow, ...p.glow } : o.glow };
-      if (p.look || p.albumColors || p.showNextLine !== undefined || p.calmFlashes !== undefined) refreshContexts();
+      if (p.look || p.albumColors || p.showNextLine !== undefined || p.calmFlashes !== undefined || p.artDataUrl !== undefined) refreshContexts();
       if (p.calmFlashes !== undefined) el.classList.toggle('lv-calm', calm());
       if (p.styleId !== undefined && p.styleId !== prevStyle) switchTo(p.styleId);
       if (lookChanged || p.glow || p.artDataUrl !== undefined) {

@@ -4,7 +4,7 @@
  * ?style=<id> open that style full screen, ?only=<id,id> show only those, ?inst=1 instrumental song,
  * ?cols=<n> grid columns, ?look=<json> look overrides, ?intro=desktop|phone play the intro at load,
  * ?album=<name> album palette, ?calm=0 allow flashes, ?thumbs=<id,id|all> phone-size (300 px) previews only,
- * ?bare=1 hide header/panel (contact sheets).
+ * ?bare=1 hide header/panel (contact sheets), ?bpm=<n> tempo, ?nobpm=1 beats without a bpm value.
  */
 import './fonts';
 import { DEFAULT_GLOW, DEFAULT_LOOK, type GlowSettings, type LookSettings, type SyncedLine } from '@lyricverse/shared';
@@ -55,7 +55,9 @@ let look: LookSettings = { ...DEFAULT_LOOK, ...(qs.get('look') ? JSON.parse(qs.g
 let glow: GlowSettings = { ...DEFAULT_GLOW };
 let albumName = qs.get('album') ?? 'Neon dusk';
 let instrumental = qs.get('inst') === '1';
-let bpm = SONG.bpm;
+let bpm = Number(qs.get('bpm')) || SONG.bpm;
+// ?nobpm=1 sends bpm 0 like an analyser without tempo tracking (beats still arrive)
+const noBpm = qs.get('nobpm') === '1';
 let playing = true;
 let songT = Number(qs.get('t') ?? 0) || 0;
 const calmFlashes = qs.get('calm') !== '0';
@@ -99,7 +101,7 @@ function audioAt(t: number) {
     const env = Math.exp(-i / 12);
     return Math.min(1, env * (0.45 + 0.3 * Math.sin(t * (2 + i * 0.37) + i * 1.3) ** 2) * section + hit * (i < 6 ? 0.6 : 0.15) * section);
   });
-  return { energy: 0.35 + 0.4 * section + hit * 0.15, bass: Math.min(1, 0.3 + hit * 0.7 * section), mid: 0.4 * section + 0.1 * Math.sin(t * 3), treble: 0.3 * section + 0.15 * Math.sin(t * 7) ** 2, beat, beatStrength: idx % 4 === 0 ? 1 : 0.65, bpm, spectrum };
+  return { energy: 0.35 + 0.4 * section + hit * 0.15, bass: Math.min(1, 0.3 + hit * 0.7 * section), mid: 0.4 * section + 0.1 * Math.sin(t * 3), treble: 0.3 * section + 0.15 * Math.sin(t * 7) ** 2, beat, beatStrength: idx % 4 === 0 ? 1 : 0.65, bpm: noBpm ? 0 : bpm, spectrum };
 }
 
 // ---------- page ----------

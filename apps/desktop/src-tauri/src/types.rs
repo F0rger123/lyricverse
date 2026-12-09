@@ -33,6 +33,15 @@ pub struct AudioFrame {
     pub beat_strength: f32,
     pub bpm: f32,
     pub spectrum: Vec<f32>,
+    /// 0..1 position inside the current beat on the tempo grid (0 = on the beat). 0 when bpm is 0.
+    #[serde(default)]
+    pub beat_phase: f32,
+    /// 0..1 how sure the tempo estimate is. 0 when bpm is 0.
+    #[serde(default)]
+    pub bpm_confidence: f32,
+    /// 0..1 onset strength this frame (how much new sound just started), normalized to recent peaks.
+    #[serde(default)]
+    pub onset: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

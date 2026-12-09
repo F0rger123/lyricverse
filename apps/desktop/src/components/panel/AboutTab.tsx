@@ -11,6 +11,7 @@ const KEYS: [string, string][] = [
   ['← →', 'Change style'],
   ['Ctrl ← →', 'Previous / next song'],
   ['Space', 'Play / pause'],
+  ['V', 'Lyrics / visuals only'],
   ['L', 'Spotify library'],
   ['[  ]', 'Words late / early'],
   ['F', 'Fullscreen'],

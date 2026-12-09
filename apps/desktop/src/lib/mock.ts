@@ -5,7 +5,7 @@
  *
  * URL switches: ?idle=1 (nothing playing), ?nolyrics=1, ?phone=1 (fake phone connects after 2 s),
  * ?spotify=none|disconnected|expired|free (Spotify link state; default connected + Premium; none = no Client ID), ?liboffline (library calls fail),
- * ?slowlyrics (lyrics take 4 s, shows the beat scene meanwhile).
+ * ?slowlyrics (lyrics take 4 s, shows the beat scene meanwhile), ?plain=1 (only plain, untimed lyrics found).
  */
 import type { AudioFrame, LibItem, LibRequest, LibResult, LyricsResult, NowPlaying, PairingInfo, SpotifyStatus, VolumeState } from '@lyricverse/shared';
 import type { MockBackend } from './backend';
@@ -164,6 +164,7 @@ export function createMock(): MockBackend {
         case 'lyrics_fetch': {
           await new Promise((r) => setTimeout(r, q.has('slowlyrics') ? 4000 : 400));
           if (noLyrics) return { synced: null, plain: null, instrumental: false, source: 'none', kind: 'none', cached: false } satisfies LyricsResult;
+          if (q.get('plain') === '1') return { synced: null, plain: SAMPLE_LINES.join('\n'), instrumental: false, source: 'dev-mock', kind: 'plain', cached: false } satisfies LyricsResult;
           const lines = SAMPLE_LINES.map((text, i) => ({ timeMs: 1500 + i * 5500, text }));
           return { synced: lines, plain: null, instrumental: false, source: 'dev-mock', kind: 'synced', cached: false } satisfies LyricsResult;
         }

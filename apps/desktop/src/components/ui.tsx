@@ -42,6 +42,8 @@ const ICONS: Record<string, string> = {
   link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
   external: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
+  bolt: 'M13 2 4.5 13.5H11L10 22l8.5-11.5H13z',
+  bars: 'M4 10v4M8 6.5v11M12 3.5v17M16 7.5v9M20 10.5v3',
 };
 
 export function Icon({ name, size = 20, className = '', filled = false, stroke = 1.8 }: { name: keyof typeof ICONS | string; size?: number; className?: string; filled?: boolean; stroke?: number }) {

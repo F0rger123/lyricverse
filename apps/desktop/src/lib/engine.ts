@@ -30,13 +30,14 @@ import {
 import { api, on } from './backend';
 import { getState, setState, subscribe, toast, type AppState } from './store';
 import { scheduleSave, updateSettings } from './settings';
-import { MoodMeter, pickNoLyricsStyle, pickStyle, stepStyle } from './mood';
+import { MoodMeter, isBeatStyle, pickNoLyricsStyle, pickStyle, pickVisualStyle, stepStyle } from './mood';
 import { applyWindow, listMonitors } from './windowCtl';
 
 type AudioListener = (a: AudioFrame) => void;
 type FrameListener = (f: LyricFrame) => void;
 
 const EMPTY_SNAPSHOT: LyricSnapshot = { line: null, word: -1, next: null, hasLyrics: false };
+const NO_LINES: LyricLine[] = [];
 
 /**
  * Words are shown this much ahead of the song clock. Line entrances take a moment to become
@@ -49,6 +50,12 @@ const SLEW_MS = 600;
 const SLEW_MAX_MS = 350;
 /** If lyrics take longer than this to arrive, show the beat scene meanwhile. */
 const LYRICS_WAIT_MS = 2500;
+/**
+ * Some players report the song length a moment after the title. The lyrics lookup uses the
+ * length to pick the right version (album cut vs radio edit, which are timed differently),
+ * so wait this long for it before searching without one.
+ */
+const DURATION_WAIT_MS = 1500;
 export const OFFSET_LIMIT_MS = 3000;
 
 /** Song clock, interpolated locally with performance.now() between player updates. */
@@ -94,6 +101,14 @@ class Engine {
   private loadingTimer: ReturnType<typeof setTimeout> | null = null;
   private trackStartedAt = 0;
   private lastMood: { hype: boolean; chill: boolean } | null = null;
+  /** settings.visualsOnly, cached for the 60 Hz loop. */
+  private visuals = false;
+  /** Song length the current lyrics lookup was made with (0 = unknown). */
+  private fetchDur = 0;
+  /** Waiting for the player to report the song length before looking up lyrics. */
+  private fetchWait: ReturnType<typeof setTimeout> | null = null;
+  /** Looked the lyrics up again once the real song length arrived. */
+  private refetched = false;
 
   /** Start listening to the backend. Call once after settings are loaded. */
   async start() {
@@ -106,6 +121,7 @@ class Engine {
       this.styles = [];
     }
 
+    this.visuals = getState().settings.visualsOnly;
     this.unsubs.push(subscribe((n, p) => this.onState(n, p)));
 
     const offs = await Promise.all([
@@ -158,6 +174,7 @@ class Engine {
         calmFlashes: s.settings.calmFlashes,
       });
       this.stage.setLyrics(this.lastFrame);
+      setState({ shownStyle: this.shownStyle });
     } catch (e) {
       console.error('stage failed to start', e);
       this.stage = null;
@@ -187,8 +204,14 @@ class Engine {
     return { ...s.settings.look, colorMode: 'custom', customPalette: ['#150c2c', '#f3efff', '#d4f04c'], background: 'style' };
   }
 
+  /** Beat-only scenes (vibes include 'none'), read from the registry so new ones show up by themselves. */
+  beatStyles(): StyleInfo[] {
+    return this.styles.filter(isBeatStyle);
+  }
+
   effectiveStyle(s: AppState): string {
     if (!s.np) return this.idleStyle();
+    if (s.settings.visualsOnly) return this.beatPick || this.beatStyles()[0]?.id || s.settings.styleId;
     if (s.beatMode && !this.beatOverride && this.beatPick) return this.beatPick;
     return s.settings.styleId;
   }
@@ -196,10 +219,13 @@ class Engine {
   /** True while the current song should show a beat scene instead of lyrics. */
   private wantBeatMode(s: AppState): boolean {
     if (!s.np) return false;
+    if (s.settings.visualsOnly) return true;
     switch (s.lyricStatus) {
       case 'none':
       case 'instrumental':
       case 'error':
+      // Plain (untimed) lyrics are never spread over the song: any guess at their timing is wrong.
+      case 'plain':
         return true;
       case 'loading':
         // Keep a beat scene that is already up (back-to-back songs without words), or switch to one if lyrics are slow.
@@ -222,14 +248,20 @@ class Engine {
     const s = getState().settings;
     const mood = this.mood.ready ? { hype: this.mood.hype, chill: this.mood.chill } : this.lastMood;
     this.beatPickByMood = this.mood.ready;
+    if (s.noLyricsStyle !== 'auto' && this.styles.some((x) => x.id === s.noLyricsStyle)) {
+      this.beatPick = s.noLyricsStyle;
+      this.beatPickByMood = true;
+      return;
+    }
     // The chosen lyric style is already a beat scene: keep it.
     const own = this.styles.find((x) => x.id === s.styleId);
-    if (s.noLyricsStyle === 'auto' && own?.vibes.includes('none')) {
+    if (own && isBeatStyle(own)) {
       this.beatPick = own.id;
       this.beatPickByMood = true;
       return;
     }
-    this.beatPick = pickNoLyricsStyle(s.noLyricsStyle, this.styles, mood) ?? s.styleId;
+    // Re-picks keep the current scene when it still suits the mood (no needless scene changes).
+    this.beatPick = pickNoLyricsStyle('auto', this.styles, mood, this.beatPick) ?? s.styleId;
   }
 
   private shownIdle: boolean | null = null;
@@ -243,11 +275,26 @@ class Engine {
       this.shownStyle = want;
       this.shownIdle = idle;
       this.stage?.setOptions(lookChanged ? { styleId: want, look: this.stageLook(s) } : { styleId: want });
+      if (s.shownStyle !== want) setState({ shownStyle: want });
     }
   }
 
+  /**
+   * Pick a style by hand (PC or phone). In visuals-only mode a beat scene becomes the visual
+   * (settings.noLyricsStyle); a lyric style switches back to lyrics with that style.
+   */
   setStyle(id: string) {
-    if (!this.styles.some((s) => s.id === id)) return;
+    const info = this.styles.find((s) => s.id === id);
+    if (!info) return;
+    if (getState().settings.visualsOnly && !this.autoChanging) {
+      if (isBeatStyle(info)) {
+        updateSettings({ noLyricsStyle: id });
+        return;
+      }
+      updateSettings({ styleId: id, visualsOnly: false });
+      toast({ title: 'Showing lyrics', body: `${info.name}. Press V for visuals only.`, tone: 'info', ttl: 2600 });
+      return;
+    }
     updateSettings({ styleId: id });
   }
 
@@ -268,8 +315,17 @@ class Engine {
     );
   }
 
+  /** Arrows / phone swipe: next or previous style. Visuals-only mode steps through the beat scenes only. */
   step(dir: 1 | -1) {
-    this.setStyle(stepStyle(getState().settings.styleId, dir, this.styles));
+    const s = getState().settings;
+    if (s.visualsOnly) {
+      const list = this.beatStyles();
+      if (!list.length) return;
+      const cur = this.beatPick || (s.noLyricsStyle !== 'auto' ? s.noLyricsStyle : '');
+      updateSettings({ noLyricsStyle: stepStyle(cur, dir, list) });
+      return;
+    }
+    this.setStyle(stepStyle(s.styleId, dir, this.styles));
   }
 
   fx(kind: FxKind, x?: number, y?: number) {
@@ -296,7 +352,11 @@ class Engine {
         // Picking a style by hand during a beat scene shows that style right away.
         if (n.beatMode && !this.autoChanging) this.beatOverride = true;
       }
-      if (a.noLyricsStyle !== b.noLyricsStyle && n.beatMode) this.chooseBeatStyle();
+      if (a.noLyricsStyle !== b.noLyricsStyle) {
+        this.lastStyleChange = Date.now();
+        if (n.beatMode || a.visualsOnly) this.chooseBeatStyle();
+      }
+      if (a.visualsOnly !== b.visualsOnly) this.onVisualsToggle(a.visualsOnly);
       this.syncStageStyle();
       if (a.window !== b.window && JSON.stringify(a.window) !== JSON.stringify(b.window)) {
         void applyWindow(a.window, this.ignoreCursor(n));
@@ -309,6 +369,23 @@ class Engine {
       if (n.lyricStatus !== p.lyricStatus) this.syncBeatMode();
       if (n.beatMode !== p.beatMode) this.syncStageStyle();
     }
+  }
+
+  /** Lyrics <-> visuals only. Lyrics stay loaded either way so switching back is instant. */
+  private onVisualsToggle(on: boolean) {
+    this.visuals = on;
+    this.lastStyleChange = Date.now();
+    if (on && !this.beatPick) this.chooseBeatStyle();
+    this.pushFrame(true);
+    const snap = this.snapshot();
+    setState({ lyric: snap });
+    this.broadcast({ t: 'lyric', lyric: snap });
+    this.syncBeatMode();
+  }
+
+  /** Lines the stage may show: none in visuals-only mode. */
+  private activeLines(): LyricLine[] {
+    return this.visuals ? NO_LINES : this.lines;
   }
 
   private queueSettingsBroadcast() {
@@ -330,6 +407,7 @@ class Engine {
         this.lines = [];
         this.lastResult = null;
         this.fetchToken++;
+        this.clearFetchWait();
         setState({ lyricStatus: 'idle', lyric: EMPTY_SNAPSHOT, beatMode: false });
         this.pushFrame(true);
       }
@@ -344,9 +422,19 @@ class Engine {
       this.trackDuration = np.durationMs;
       this.newTrack(np, !prev);
     } else if (np.durationMs !== this.trackDuration) {
-      // Some players report the length late; plain lyrics are spread over the song, so rebuild.
+      // Some players report the length late.
       this.trackDuration = np.durationMs;
-      if (this.lastResult && !this.lastResult.synced) {
+      if (this.fetchWait && np.durationMs > 0) {
+        // Still waiting for it: look the lyrics up now, with the right length.
+        this.clearFetchWait();
+        this.fetchLyrics(np, false);
+      } else if (this.fetchDur <= 0 && np.durationMs > 0 && !this.refetched) {
+        // Looked up without a length (could be the wrong version of the song): look again with it.
+        // What is on screen stays until the better answer arrives.
+        this.refetched = true;
+        this.fetchLyrics(np, true);
+      } else if (this.lastResult && this.synced) {
+        // The last line ends with the song.
         this.lines = safeBuild(this.lastResult, np.durationMs);
         this.lineIndex = -2;
       }
@@ -385,32 +473,21 @@ class Engine {
     this.syncBeatMode();
     this.pushFrame(true);
 
-    const token = ++this.fetchToken;
-    api
-      .lyricsFetch(np.title, np.artist, np.album, np.durationMs)
-      .then((res) => {
-        if (token !== this.fetchToken) return;
-        this.lastResult = res;
-        const status = res.instrumental
-          ? 'instrumental'
-          : res.synced && res.synced.length
-            ? 'synced'
-            : res.plain && res.plain.trim()
-              ? 'plain'
-              : 'none';
-        this.lines = status === 'synced' || status === 'plain' ? safeBuild(res, getState().np?.durationMs ?? np.durationMs) : [];
-        this.synced = status === 'synced';
-        setState({ lyricStatus: this.lines.length ? status : status === 'instrumental' ? 'instrumental' : 'none' });
-        this.lineIndex = -2;
-        this.pushFrame(true);
-      })
-      .catch((e) => {
-        if (token !== this.fetchToken) return;
-        console.warn('lyrics fetch failed', e);
-        this.lines = [];
-        setState({ lyricStatus: 'error' });
-        this.pushFrame(true);
-      });
+    this.clearFetchWait();
+    this.refetched = false;
+    this.fetchDur = 0;
+    if (np.durationMs > 0) {
+      this.fetchLyrics(np, false);
+    } else {
+      // Bump the token now so a late answer for the previous song can never land on this one.
+      this.fetchToken++;
+      this.fetchWait = setTimeout(() => {
+        this.fetchWait = null;
+        const cur = getState().np;
+        const same = cur && `${cur.title}\u0001${cur.artist}` === this.trackKey;
+        this.fetchLyrics(same ? cur : np, false);
+      }, DURATION_WAIT_MS);
+    }
 
     // Auto-cycle per song (wait a moment so the mood meter hears the new song).
     const s = getState().settings;
@@ -420,12 +497,54 @@ class Engine {
     }
   }
 
+  private clearFetchWait() {
+    if (this.fetchWait) clearTimeout(this.fetchWait);
+    this.fetchWait = null;
+  }
+
+  /**
+   * Look up lyrics for `np`. Only time-stamped (synced) lyrics are ever shown; plain text is
+   * never spread over the song (that guess is always wrong), the song gets a beat scene instead.
+   * `keep`: a second lookup for the same song; a worse answer does not replace what is shown.
+   */
+  private fetchLyrics(np: NowPlaying, keep: boolean) {
+    const token = ++this.fetchToken;
+    const key = `${np.title}\u0001${np.artist}`;
+    this.fetchDur = np.durationMs;
+    api
+      .lyricsFetch(np.title, np.artist, np.album, np.durationMs)
+      .then((res) => {
+        if (token !== this.fetchToken || key !== this.trackKey) return;
+        const status = res.instrumental ? 'instrumental' : res.synced && res.synced.length ? 'synced' : res.plain && res.plain.trim() ? 'plain' : 'none';
+        const cur = getState().np;
+        const lines = status === 'synced' ? safeBuild(res, cur && cur.durationMs > 0 ? cur.durationMs : np.durationMs) : [];
+        if (keep && !lines.length && this.lines.length) return;
+        this.lastResult = res;
+        this.lines = lines;
+        this.synced = lines.length > 0;
+        setState({ lyricStatus: lines.length ? 'synced' : status === 'synced' ? 'none' : status });
+        this.lineIndex = -2;
+        this.pushFrame(true);
+      })
+      .catch((e) => {
+        if (token !== this.fetchToken || key !== this.trackKey) return;
+        console.warn('lyrics fetch failed', e);
+        if (keep && this.lines.length) return;
+        this.lines = [];
+        this.synced = false;
+        setState({ lyricStatus: 'error' });
+        this.pushFrame(true);
+      });
+  }
+
   private autoPick() {
-    const id = pickStyle(getState().settings, this.styles, this.mood);
+    const s = getState().settings;
+    const id = s.visualsOnly ? pickVisualStyle(s, this.styles, this.mood, this.beatPick) : pickStyle(s, this.styles, this.mood);
     if (!id) return;
     this.autoChanging = true;
     try {
-      this.setStyle(id);
+      if (s.visualsOnly) updateSettings({ noLyricsStyle: id });
+      else this.setStyle(id);
     } finally {
       this.autoChanging = false;
     }
@@ -498,7 +617,8 @@ class Engine {
   private frameTick() {
     if (!getState().np) return;
     const pos = this.positionMs();
-    if (!this.lines.length) {
+    const lines = this.activeLines();
+    if (!lines.length) {
       // Title / beat scenes still show the song time.
       this.pushFrame(false, pos);
       return;
@@ -506,7 +626,7 @@ class Engine {
     let li = -1;
     let wi = -1;
     try {
-      const r = locate(this.lines, pos);
+      const r = locate(lines, pos);
       li = r.lineIndex;
       wi = r.wordIndex;
     } catch {
@@ -528,13 +648,14 @@ class Engine {
   }
 
   private snapshot(): LyricSnapshot {
+    const lines = this.activeLines();
     const li = this.lineIndex;
-    const has = this.lines.length > 0;
+    const has = lines.length > 0;
     // Lines with empty text are instrumental gaps: nothing is shown there.
-    const text = li >= 0 ? this.lines[li]?.text?.trim() || null : null;
+    const text = li >= 0 ? lines[li]?.text?.trim() || null : null;
     let next: string | null = null;
-    for (let i = li + 1; has && i < this.lines.length; i++) {
-      const t = this.lines[i].text.trim();
+    for (let i = li + 1; has && i < lines.length; i++) {
+      const t = lines[i].text.trim();
       if (t) {
         next = t;
         break;
@@ -544,17 +665,18 @@ class Engine {
   }
 
   private pushFrame(reset: boolean, pos?: number) {
+    const lines = this.activeLines();
     if (reset) {
-      this.lineIndex = this.lines.length ? -2 : -1;
+      this.lineIndex = lines.length ? -2 : -1;
       this.wordIndex = -1;
     }
     const np = getState().np;
     const f: LyricFrame = {
       ...emptyFrame(np),
-      lines: this.lines,
+      lines,
       lineIndex: Math.max(-1, this.lineIndex),
       wordIndex: Math.max(-1, this.wordIndex),
-      hasLyrics: this.lines.length > 0,
+      hasLyrics: lines.length > 0,
       synced: this.synced,
       positionMs: pos ?? this.positionMs(),
     };

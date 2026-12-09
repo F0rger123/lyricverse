@@ -20,6 +20,7 @@ import { StylesScreen } from './screens/Styles';
 import { LookScreen } from './screens/Look';
 import { PcScreen } from './screens/Pc';
 import { PairScreen } from './screens/Pair';
+import { resetFlashWarning, setFlashOnBeat } from './lib/modes';
 
 /** ?demo=1 extras for screenshots: &update=ready|apk|downloading, &scan=1, &lib=<section>|playlist, &q=<search>. */
 function screenshotFixtures(): void {
@@ -40,6 +41,12 @@ function screenshotFixtures(): void {
   else if (lib) setState({ lib: { section: lib as 'home', stack: [], q: '' } });
   if (query.get('toast')) setTimeout(() => showToast(query.get('toast')!, 'good', 60000), 300);
   if (query.get('scan') === '1') setTimeout(() => setState({ scanning: true }), 50);
+  // &visuals=1: visuals-only mode; &flash=warn: turn flashes on to show the one-time warning.
+  if (query.get('visuals') === '1') setState((st) => ({ settings: { ...st.settings, visualsOnly: true } }));
+  if (query.get('flash') === 'warn') {
+    resetFlashWarning();
+    setTimeout(() => setFlashOnBeat(true), 400);
+  }
 }
 
 const TABS: { id: Tab; label: string; Icon: typeof IconRemote }[] = [

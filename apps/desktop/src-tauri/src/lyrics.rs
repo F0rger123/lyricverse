@@ -24,6 +24,10 @@ const BUDGET: Duration = Duration::from_millis(4000);
 /// Phase 1 (exact LRCLIB lookups) gets at most this long before the wide search starts anyway.
 const EXACT_BUDGET: Duration = Duration::from_millis(1600);
 const NONE_TTL_MS: i64 = 7 * 24 * 3600 * 1000;
+/// Synced lyrics whose reported song length differs from the playing track by more than this
+/// are for another version (radio edit, extended mix, live...) and would be out of time.
+/// They are dropped (plain text is kept) and the lookup goes on to the next source.
+const MAX_SYNC_DURATION_DIFF_S: f64 = 4.0;
 
 static CLIENT: Lazy<reqwest::Client> = Lazy::new(|| {
     reqwest::Client::builder()
@@ -172,11 +176,29 @@ pub fn none_result() -> LyricsResult {
     mk(None, None, false, "none")
 }
 
-fn from_lrclib(r: &Lrclib, source: &str) -> Option<LyricsResult> {
+/// True when the result's length (seconds) is known, the track's is known, and they differ too much.
+fn duration_mismatch(result_secs: Option<f64>, track_secs: i64) -> bool {
+    match result_secs {
+        Some(d) if d > 0.0 && track_secs > 0 => (d - track_secs as f64).abs() > MAX_SYNC_DURATION_DIFF_S,
+        _ => false,
+    }
+}
+
+/// `secs`: length of the playing track (0 = unknown). Synced lyrics for a different length are dropped.
+fn from_lrclib(r: &Lrclib, source: &str, secs: i64) -> Option<LyricsResult> {
     if r.instrumental {
         return Some(mk(None, None, true, source));
     }
-    let synced = r.synced_lyrics.as_deref().map(parse_lrc).filter(|v| v.iter().any(|l| !l.text.is_empty()));
+    let timing_ok = !duration_mismatch(r.duration, secs);
+    if !timing_ok {
+        log::info!("lyrics: {source} synced lyrics are for a {:?} s version, track is {secs} s; not using their timing", r.duration);
+    }
+    let synced = r
+        .synced_lyrics
+        .as_deref()
+        .filter(|_| timing_ok)
+        .map(parse_lrc)
+        .filter(|v| v.iter().any(|l| !l.text.is_empty()));
     let plain = r.plain_lyrics.clone().filter(|p| !p.trim().is_empty());
     if synced.is_none() && plain.is_none() {
         return None;
@@ -206,7 +228,7 @@ async fn lrclib_get(title: &str, artist: &str, album: &str, secs: i64) -> Result
         return Err(format!("lrclib get {}", resp.status()));
     }
     let r: Lrclib = resp.json().await.map_err(|e| e.to_string())?;
-    Ok(from_lrclib(&r, "lrclib"))
+    Ok(from_lrclib(&r, "lrclib", secs))
 }
 
 /// LRCLIB search with the cleaned title. Picks the best duration match within +-3 s
@@ -242,7 +264,7 @@ async fn lrclib_search(title: &str, artist: &str, secs: i64) -> Result<Option<Ly
             best = Some((score, r));
         }
     }
-    Ok(best.and_then(|(_, r)| from_lrclib(r, "lrclib-search")))
+    Ok(best.and_then(|(_, r)| from_lrclib(r, "lrclib-search", secs)))
 }
 
 // ----------------------------------------------------------------------------- NetEase Cloud Music
@@ -345,7 +367,7 @@ async fn netease(title: &str, artist: &str, secs: i64) -> Result<Option<LyricsRe
             !n.is_empty() && (na.contains(&n) || n.contains(&na))
         });
         let dd = if secs > 0 && song.duration > 0 { (song.duration as f64 / 1000.0 - secs as f64).abs() } else { 2.0 };
-        if secs > 0 && song.duration > 0 && dd > 4.0 {
+        if duration_mismatch(Some(song.duration as f64 / 1000.0), secs) {
             continue;
         }
         if !artist_ok && dd > 1.5 {
@@ -423,12 +445,14 @@ pub async fn probe_source(source: &str, title: &str, artist: &str, duration_ms: 
 
 // ----------------------------------------------------------------------------- cache
 
-/// Cache key: normalized artist | title | duration bucket (5 s).
+/// Cache key: version | normalized artist | title | duration bucket (5 s).
+/// v2: synced lyrics are checked against the track length, so v1 entries (which may hold
+/// lyrics for another version of the song) are not reused.
 pub fn cache_key(title: &str, artist: &str, duration_ms: i64) -> String {
     let c = candidates(title, artist);
     let (t, a) = c.first().cloned().unwrap_or_else(|| (title.to_string(), artist.to_string()));
     let secs = (duration_ms as f64 / 1000.0).round() as i64;
-    format!("{}|{}|{}", norm(&a), norm(&t), (secs + 2) / 5)
+    format!("v2|{}|{}|{}", norm(&a), norm(&t), (secs + 2) / 5)
 }
 
 fn fnv64(s: &str) -> u64 {
@@ -658,6 +682,29 @@ mod tests {
         assert_eq!(l.len(), 2);
         assert_eq!(l[0].text, "第一句");
         assert_eq!(l[1].text, "Me: a real line");
+    }
+    #[test]
+    fn duration_check() {
+        let r = Lrclib {
+            duration: Some(215.0),
+            instrumental: false,
+            plain_lyrics: Some("a
+b".into()),
+            synced_lyrics: Some("[00:01.00]a
+[00:02.00]b".into()),
+        };
+        let ok = from_lrclib(&r, "lrclib", 212).unwrap();
+        assert_eq!(ok.kind, "synced");
+        // 6 s longer version: timing dropped, plain kept, kind "plain".
+        let bad = from_lrclib(&r, "lrclib", 209).unwrap();
+        assert_eq!(bad.kind, "plain");
+        assert!(bad.synced.is_none());
+        assert!(!is_final(&bad));
+        // Unknown track length: can't check, keep it.
+        assert_eq!(from_lrclib(&r, "lrclib", 0).unwrap().kind, "synced");
+        assert!(duration_mismatch(Some(200.0), 195));
+        assert!(!duration_mismatch(Some(200.0), 196));
+        assert!(!duration_mismatch(None, 196));
     }
     #[test]
     fn titles() {

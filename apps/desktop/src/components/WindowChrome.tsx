@@ -15,7 +15,7 @@ export function WindowChrome() {
   const [hover, setHover] = useState(false);
   const panel = useApp((s) => s.panel);
   const np = useApp((s) => s.np);
-  const styleId = useApp((s) => s.settings.styleId);
+  const styleId = useApp((s) => s.shownStyle || s.settings.styleId);
   const fullscreen = useApp((s) => s.settings.window.fullscreen);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cursorTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -48,7 +48,7 @@ export function WindowChrome() {
 
   return (
     <div
-      className={`chrome fixed inset-x-0 top-0 z-30 transition-all duration-500 ease-[cubic-bezier(.22,1,.36,1)] ${visible ? 'translate-y-0 opacity-100' : 'pointer-events-none -translate-y-4 opacity-0'}`}
+      className={`chrome fixed inset-x-0 top-0 z-30 transition-all duration-500 ease-[cubic-bezier(.22,1,.36,1)] ${visible ? 'translate-y-0 opacity-100' : 'pointer-events-none invisible -translate-y-4 opacity-0'}`}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
     >

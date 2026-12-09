@@ -13,8 +13,8 @@ async fn main() {
             let n = FRAMES.fetch_add(1, Ordering::Relaxed);
             if n.is_multiple_of(30) || payload["beat"] == true {
                 let mut p = payload.clone();
-                let spec: Vec<f64> = p["spectrum"].as_array().unwrap().iter().take(6).map(|v| (v.as_f64().unwrap() * 100.0).round() / 100.0).collect();
-                p["spectrum"] = serde_json::json!(format!("{spec:?}..."));
+                let spec: Vec<f64> = p["spectrum"].as_array().unwrap().iter().map(|v| (v.as_f64().unwrap() * 100.0).round() / 100.0).collect();
+                p["spectrum"] = serde_json::json!(format!("{spec:?}"));
                 println!("[audio:frame #{n}] {p}");
             }
         } else if name == "media:update" {
@@ -126,11 +126,15 @@ async fn main() {
     // ---- Position drift: Lyricverse position vs a fresh Windows timeline snapshot.
     position_drift(&core).await;
 
-    // ---- Spotify: list 5 playlists if the app has a saved sign-in.
+    // ---- Spotify: list 5 playlists with the installed app's saved sign-in. Opt-in only
+    // (LYRICVERSE_SMOKE_SPOTIFY=1): a token refresh from here could rotate the app's refresh token.
+    let use_app_signin = std::env::var("LYRICVERSE_SMOKE_SPOTIFY").map(|v| v == "1").unwrap_or(false);
     let app_cfg = std::env::var("APPDATA").map(std::path::PathBuf::from).unwrap_or_default().join("com.f0rger.lyricverse");
     let sp_file = app_cfg.join("spotify.json");
     println!("spotify status (smoke core) = {}", serde_json::to_string(&core.spotify.status()).unwrap());
-    if sp_file.exists() {
+    if !use_app_signin {
+        println!("skipping Spotify playlists (set LYRICVERSE_SMOKE_SPOTIFY=1 to use the app's sign-in)");
+    } else if sp_file.exists() {
         let sp = spotify::Spotify::new(app_cfg, Arc::new(|_: &str, _: serde_json::Value| {}), core.media.clone());
         match sp.lib(LibRequest::Playlists { offset: None }).await {
             Ok(r) => {
@@ -144,7 +148,9 @@ async fn main() {
         println!("no {} (not signed in to Spotify), skipping playlists", sp_file.display());
     }
 
-    tokio::time::sleep(Duration::from_millis(3000)).await;
+    // Let the tempo tracker settle (it needs ~4-6 s of music). SMOKE_AUDIO_SECS to change.
+    let tail: u64 = std::env::var("SMOKE_AUDIO_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(10);
+    tokio::time::sleep(Duration::from_secs(tail)).await;
     println!("total audio frames: {}", FRAMES.load(Ordering::Relaxed));
 }
 

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { BackgroundMode, ColorMode, ParticleType, TransitionKind } from '@lyricverse/shared';
 import { DEFAULT_GLOW, DEFAULT_LOOK } from '@lyricverse/shared';
 import { patchSettings, preset, useApp } from '../lib/store';
+import { setFlashOnBeat } from '../lib/modes';
 import { haptic } from '../lib/haptics';
 import { FONT_CHOICES } from '../lib/fonts';
 import { previewPalette } from '../lib/stylesBridge';
@@ -136,7 +137,7 @@ export function LookScreen() {
           title="Calm flashes"
           sub="No full-screen flashes or strobing. Beat hits become gentle pulses. Good for photosensitive viewers."
           on={s.settings.calmFlashes}
-          onChange={(v) => patchSettings({ calmFlashes: v })}
+          onChange={(v) => setFlashOnBeat(!v)}
         />
         <div className="label sub">When a song has no lyrics</div>
         <p className="fine" style={{ marginBottom: 8 }}>Switch straight to a beat scene in this style.</p>

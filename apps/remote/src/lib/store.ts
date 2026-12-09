@@ -637,22 +637,35 @@ export function seek(ms: number): void {
   if (!state.demo) link.send({ t: 'seek', ms: Math.round(ms) });
 }
 
-export function setStyle(id: string): void {
-  setState({ settings: { ...state.settings, styleId: id } });
-  recentPatch = { styleId: id };
+/**
+ * Mirror a style pick locally the way the PC applies it: in visuals-only mode a beat-only scene
+ * becomes the visual (noLyricsStyle) and a lyric style switches back to lyrics.
+ */
+function mirrorStyle(id: string): void {
+  const info = state.styles.find((s) => s.id === id);
+  const patch: DeepPartial<Settings> =
+    state.settings.visualsOnly && info ? (info.vibes.includes('none') ? { noLyricsStyle: id } : { styleId: id, visualsOnly: false }) : { styleId: id };
+  setState({ settings: mergeSettings(state.settings, patch) });
+  recentPatch = patch;
   recentPatchAt = performance.now();
+}
+
+export function setStyle(id: string): void {
+  mirrorStyle(id);
   if (state.demo) return demo.styleChanged();
   link.send({ t: 'style', id });
 }
 
 export function styleStep(dir: 1 | -1): void {
-  const list = state.styles;
+  const visuals = state.settings.visualsOnly;
+  // Visuals-only mode steps through the beat-only scenes, like the PC.
+  const list = visuals ? state.styles.filter((s) => s.vibes.includes('none')) : state.styles;
   if (list.length) {
-    const i = list.findIndex((s) => s.id === state.settings.styleId);
-    const next = list[(i + dir + list.length) % list.length];
-    setState({ settings: { ...state.settings, styleId: next.id } });
-    recentPatch = { styleId: next.id };
-    recentPatchAt = performance.now();
+    const cur = visuals ? state.settings.noLyricsStyle : state.settings.styleId;
+    const i = list.findIndex((s) => s.id === cur);
+    const base = i < 0 ? (dir === 1 ? -1 : 0) : i;
+    const next = list[(base + dir + list.length) % list.length];
+    mirrorStyle(next.id);
   }
   if (state.demo) return demo.styleChanged();
   link.send({ t: 'styleStep', dir });

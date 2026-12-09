@@ -76,6 +76,8 @@ export interface StyleContext {
    * beat hits become gentle scale/position/weight pulses. When off, flashes stay tasteful and rare.
    */
   calmFlashes?: boolean;
+  /** Album cover as a data URL, when the player has one. */
+  artDataUrl?: string | null;
 }
 
 export interface StyleInstance {

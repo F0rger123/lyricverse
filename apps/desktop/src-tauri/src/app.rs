@@ -241,7 +241,41 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
 
 // ----------------------------------------------------------------------------- run
 
+/// Ask Windows to run this app on the high-performance GPU (per-app "Graphics settings" entry:
+/// HKCU\Software\Microsoft\DirectX\UserGpuPreferences, value = exe path, "GpuPreference=2;").
+/// Only written when there is no entry for this exe yet, so a choice made in Windows Settings is
+/// never overwritten. User scope, no admin needed. The WebView itself (msedgewebview2.exe) is
+/// moved to the fast GPU by `--force_high_performance_gpu` in tauri.conf.json.
+#[cfg(windows)]
+fn prefer_high_performance_gpu() {
+    use windows::core::{HSTRING, PCWSTR};
+    use windows::Win32::System::Registry::{RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ};
+    let Ok(exe) = std::env::current_exe() else { return };
+    let exe = HSTRING::from(exe.as_os_str());
+    let key = HSTRING::from(r"Software\Microsoft\DirectX\UserGpuPreferences");
+    unsafe {
+        let mut size = 0u32;
+        if RegGetValueW(HKEY_CURRENT_USER, &key, &exe, RRF_RT_REG_SZ, None, None, Some(&mut size)).is_ok() {
+            return; // already set (by us earlier, or by the user in Settings)
+        }
+        let data: Vec<u16> = "GpuPreference=2;".encode_utf16().chain(std::iter::once(0)).collect();
+        let r = RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            &key,
+            PCWSTR(exe.as_ptr()),
+            REG_SZ.0,
+            Some(data.as_ptr().cast()),
+            (data.len() * 2) as u32,
+        );
+        if r.is_err() {
+            log::warn!("could not set GPU preference: {r:?}");
+        }
+    }
+}
+
 pub fn run() {
+    #[cfg(windows)]
+    prefer_high_performance_gpu();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_store::Builder::default().build())
