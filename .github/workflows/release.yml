@@ -114,19 +114,31 @@ jobs:
         shell: bash
         run: |
           node -e "const f='apps/desktop/src-tauri/tauri.conf.json';const fs=require('fs');const j=JSON.parse(fs.readFileSync(f,'utf8'));j.version=process.env.VERSION;fs.writeFileSync(f,JSON.stringify(j,null,2))"
-      - name: Build and upload Windows installer
-        uses: tauri-apps/tauri-action@v0
+      - name: Build Windows installer
+        working-directory: apps/desktop
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           VITE_APP_VERSION: ${{ env.VERSION }}
-        with:
-          projectPath: apps/desktop
-          tauriScript: npx tauri
-          releaseId: ${{ needs.create.outputs.release_id }}
-          includeUpdaterJson: true
-          updaterJsonPreferNsis: true
+        run: npx tauri build --bundles nsis
+      - name: Upload installer and updater manifest
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $dir = "apps/desktop/src-tauri/target/release/bundle/nsis"
+          $exe = Get-ChildItem $dir -Filter "*-setup.exe" | Select-Object -First 1
+          $sig = Get-Content "$($exe.FullName).sig" -Raw
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item $exe.FullName "out/Lyricverse-setup.exe"
+          $manifest = @{
+            version = $env:VERSION
+            notes = "Lyricverse $env:VERSION"
+            pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            platforms = @{ "windows-x86_64" = @{ signature = $sig.Trim(); url = "https://github.com/$env:REPO/releases/download/$env:TAG/Lyricverse-setup.exe" } }
+          }
+          $manifest | ConvertTo-Json -Depth 5 | Set-Content out/latest.json -Encoding utf8
+          gh release upload $env:TAG -R $env:REPO out/Lyricverse-setup.exe out/latest.json --clobber
 
   publish:
     needs: [create, android, desktop]
