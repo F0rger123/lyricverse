@@ -1,92 +1,133 @@
+/**
+ * Drift: made for slow songs. A flat dusk: one color field, a huge low sun, a darker shore.
+ * Each sung word lifts off the horizon and rises slowly, its letters loosening and thinning
+ * out like smoke as it goes. Driven from the clock, so it is smooth at any frame rate.
+ */
 import { Base, def, type Changed } from '../base';
-import type { StyleContext } from '../types';
-import { esc, FONT, h, hash } from '../util';
+import type { AudioState, StyleContext } from '../types';
+import { clamp, esc, FONT, h, hash } from '../util';
+
+const LIFE = 7; // seconds a word takes to rise away
 
 const CSS = `
-.lv-drift{background:linear-gradient(color-mix(in oklab,var(--c2) 55%,#f6c3a0),color-mix(in oklab,var(--c1) 50%,#d88c9b) 34%,color-mix(in oklab,var(--c3) 55%,#5c4590) 70%,color-mix(in oklab,var(--bg) 80%,#151030))}
-.lv-drift .df-sun{position:absolute;left:50%;top:62%;width:46%;aspect-ratio:1;transform:translate(-50%,-50%) scale(calc(1 + var(--pulse)*.04));border-radius:50%;background:radial-gradient(circle,rgba(255,236,206,.85),rgba(255,200,160,.25) 45%,transparent 70%)}
-.lv-drift .df-haze{position:absolute;left:0;right:0;bottom:0;height:35%;background:linear-gradient(transparent,color-mix(in oklab,var(--bg) 55%,transparent))}
-.lv-drift .dw{position:absolute;left:0;top:0;white-space:nowrap;font-family:var(--lv-font,${FONT.display});font-style:italic;font-weight:300;font-variation-settings:"opsz" 144,"SOFT" 100;font-size:calc(6.6*var(--t));letter-spacing:-.02em;color:#fff8f0;text-shadow:0 0 calc(3*var(--u)) rgba(255,255,255,.35),0 calc(.2*var(--u)) calc(1.5*var(--u)) rgba(60,30,70,.25);will-change:transform,opacity}
-.lv-drift .mote{position:absolute;width:calc(.4*var(--u));height:calc(.4*var(--u));border-radius:50%;background:#fff3e6;opacity:.6}
-.lv-drift .df-line{position:absolute;left:10%;right:10%;bottom:9%;text-align:center;font-family:var(--lv-font,${FONT.display});font-style:italic;font-weight:300;font-size:calc(2.4*var(--t));color:#fff8f0;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.lv-drift .df-line .up{opacity:.4}
+.lv-drift{background:var(--bg);color:var(--fg)}
+.lv-drift .dr-sun{position:absolute;left:50%;top:78%;width:52cqh;height:52cqh;margin:-26cqh 0 0 -26cqh;border-radius:50%;background:var(--ac);will-change:transform}
+.lv-drift .dr-shore{position:absolute;left:0;right:0;top:78%;bottom:0;background:color-mix(in oklab,var(--bg) 70%,#000)}
+.lv-drift .dr-shore::before{content:"";position:absolute;left:0;right:0;top:0;height:calc(.3*var(--u));background:color-mix(in oklab,var(--ac) 60%,var(--bg))}
+.lv-drift .dr-shore i{position:absolute;left:50%;height:calc(.45*var(--u));background:color-mix(in oklab,var(--ac) 55%,var(--bg));transform:translateX(-50%)}
+.lv-drift .dr-w{position:absolute;left:0;top:0;white-space:nowrap;font-family:var(--lv-font,${FONT.display});font-style:italic;font-weight:300;font-variation-settings:"opsz" 144,"SOFT" 100;font-size:calc(10*var(--t));line-height:1;letter-spacing:-.02em;color:var(--fg);will-change:transform,opacity}
+.lv-drift .dr-w .ch{display:inline-block;will-change:transform}
+.lv-drift .dr-title{position:absolute;left:6%;right:6%;top:24%;text-align:center;font-family:var(--lv-font,${FONT.display});font-style:italic;font-weight:300;font-variation-settings:"opsz" 144,"SOFT" 100;font-size:calc(10*var(--t));line-height:1;letter-spacing:-.02em;color:var(--fg);transition:opacity 1.2s,transform 1.2s cubic-bezier(.2,.8,.2,1)}
+.lv-drift .dr-title.off{opacity:0;transform:translateY(-12%)}
+.lv-drift .dr-by{position:absolute;left:0;right:0;bottom:8%;text-align:center;font-family:${FONT.display};font-style:italic;font-weight:300;font-size:calc(2.4*var(--t));color:var(--fg);opacity:.85}
+.lv-preview.lv-drift .dr-title{position:absolute;left:6%;right:6%;top:24%;text-align:center;font-family:var(--lv-font,${FONT.display});font-style:italic;font-weight:300;font-variation-settings:"opsz" 144,"SOFT" 100;font-size:calc(10*var(--t));line-height:1;letter-spacing:-.02em;color:var(--fg);transition:opacity 1.2s,transform 1.2s cubic-bezier(.2,.8,.2,1)}
+.lv-drift .dr-title.off{opacity:0;transform:translateY(-12%)}
+.lv-drift .dr-by{display:none}
+.lv-preview.lv-drift .dr-w{font-size:calc(16*var(--t))}
 `;
 
-interface Floater {
+interface Puff {
   el: HTMLElement;
-  x: number;
+  chs: HTMLElement[];
   born: number;
-  life: number;
+  x: number;
+  seed: number;
 }
 
 class Drift extends Base {
-  box: HTMLElement;
-  motes: { el: HTMLElement; x: number; y: number; s: number }[] = [];
-  fl: Floater[] = [];
-  line: HTMLElement;
-  spawnN = 0;
+  sun: HTMLElement;
+  layer: HTMLElement;
+  by: HTMLElement;
+  puffs: Puff[] = [];
+  title: HTMLElement;
+  lane = 0;
+  curLine = -2;
+  last = '';
+  W = 1;
+  H = 1;
   constructor(root: HTMLElement, ctx: StyleContext) {
     super(root, ctx, 'drift', CSS);
-    h('div', 'df-sun lv-bgx', this.el);
-    h('div', 'df-haze lv-bgx', this.el);
-    const mb = h('div', '', this.el);
-    const n = this.preview ? 10 : 34;
-    for (let i = 0; i < n; i++) {
-      const el = h('i', 'mote', mb);
-      this.motes.push({ el, x: hash(i) * 100, y: hash(i + 50) * 100, s: 0.5 + hash(i + 9) });
-    }
-    this.box = h('div', '', this.el);
-    this.line = h('div', 'df-line', this.el);
+    this.sun = h('div', 'dr-sun', this.el);
+    const shore = h('div', 'dr-shore', this.el);
+    // sun glints on the water: flat bars, shorter as they come closer
+    [6, 14, 24, 36].forEach((y, i) => {
+      const b = h('i', '', shore);
+      b.style.top = `${y}%`;
+      b.style.width = `${30 - i * 6}%`;
+    });
+    this.layer = h('div', 'dr-layer', this.el);
+    this.title = h('div', 'dr-title off', this.el);
+    this.by = h('div', 'dr-by', this.el);
+    this.measure();
   }
+
+  private measure(): void {
+    this.W = this.el.clientWidth || 1;
+    this.H = this.el.clientHeight || 1;
+  }
+
+  resize(): void {
+    this.measure();
+    super.resize();
+  }
+
   render(c: Changed): void {
     const m = this.model();
-    if (c.word && m.wi >= 0 && (m.mode === 'lyric' || this.frame.title)) {
-      const w = m.words[m.wi];
-      if (w) this.spawn(w);
+    this.by.textContent = m.mode === 'title' ? `${m.title}${m.artist ? ' — ' + m.artist : ''}` : '';
+    this.title.textContent = m.title;
+    this.title.classList.toggle('off', m.mode !== 'title');
+    if (m.mode === 'title') return;
+    if (m.li !== this.curLine) {
+      // new line: hurry the old words away so the new line reads cleanly
+      this.curLine = m.li;
+      for (const p of this.puffs) p.born = Math.min(p.born, this.t - LIFE * 0.55);
     }
-    this.line.innerHTML = m.mode === 'lyric' ? m.words.map((w, j) => `<span class="${j <= m.wi ? '' : 'up'}">${esc(w)}</span>`).join(' ') : esc(m.artist);
+    const w = m.wi >= 0 ? m.words[m.wi] : '';
+    const key = `${m.mode}|${m.li}|${m.wi}|${w}`;
+    if (!w || key === this.last || !c.word) return;
+    this.last = key;
+    const seed = hash(m.li * 31 + m.wi * 7 + 0.5);
+    const el = h('div', 'dr-w', this.layer);
+    el.innerHTML = [...w].map((ch) => `<span class="ch">${ch === ' ' ? '&nbsp;' : esc(ch)}</span>`).join('');
+    const chs = [...el.children] as HTMLElement[];
+    const ew = el.offsetWidth;
+    const lanes = [0.3, 0.7, 0.5];
+    const x = (lanes[this.lane++ % 3] + (seed - 0.5) * 0.08) * this.W - ew / 2;
+    this.puffs.push({ el, chs, born: this.preview ? this.t - LIFE * 0.2 : this.t, x: clamp(x, this.W * 0.04, this.W * 0.96 - ew), seed });
+    while (this.puffs.length > 7) this.puffs.shift()!.el.remove();
   }
-  private lastSpawn = -99;
-  private spawn(w: string) {
-    const prev = this.fl[this.fl.length - 1];
-    // words that come quickly join the previous puff as a short phrase
-    if (prev && this.t - this.lastSpawn < 1.2 && (prev.el.textContent ?? '').length + w.length < 20) {
-      prev.el.textContent += ' ' + w;
-      return;
-    }
-    this.lastSpawn = this.t;
-    const el = h('div', 'dw', this.box, w);
-    const n = this.spawnN++;
-    // alternate sides so consecutive phrases don't stack
-    const x = n % 2 ? 28 + hash(n) * 10 : 62 + hash(n) * 10;
-    this.fl.push({ el, x, born: this.t, life: 8 });
-    if (this.fl.length > 9) this.fl.shift()!.el.remove();
-    this.place(this.fl[this.fl.length - 1]);
-  }
-  private place(f: Floater) {
-    const a = Math.max(0, this.t - f.born) / f.life;
-    const y = 62 - a * 58;
-    const op = a < 0.12 ? a / 0.12 : a > 0.55 ? Math.max(0, 1 - (a - 0.55) / 0.45) * 0.9 : 1;
-    const blur = a < 0.12 ? (1 - a / 0.12) * 1 : a > 0.6 ? (a - 0.6) * 3 : 0;
-    f.el.style.transform = `translate(calc(${f.x}cqw - 50%), ${y}cqh) translateY(-50%)`;
-    f.el.style.opacity = String(op);
-    f.el.style.filter = this.preview ? '' : `blur(${blur.toFixed(2)}cqmin)`;
-  }
-  protected onTick(_dt: number, t: number): void {
-    for (const f of [...this.fl]) {
-      if (t - f.born > f.life) {
-        f.el.remove();
-        this.fl.splice(this.fl.indexOf(f), 1);
-      } else this.place(f);
-    }
-    for (const m of this.motes) {
-      const y = ((m.y - t * 1.6 * m.s) % 100 + 100) % 100;
-      m.el.style.transform = `translate(${m.x + Math.sin(t * 0.3 + m.y) * 2}cqw, ${y}cqh)`;
-    }
+
+  protected onTick(_dt: number, t: number, a: AudioState): void {
+    this.sun.style.transform = `scale(${(1 + a.bass * 0.025).toFixed(4)})`;
+    const H = this.H;
+    this.puffs = this.puffs.filter((p) => {
+      const age = (t - p.born) / LIFE;
+      if (age >= 1) {
+        p.el.remove();
+        return false;
+      }
+      // ease-out rise from the horizon, slow lateral sway, fade in quickly and out late
+      const rise = 1 - (1 - age) ** 3;
+      const y = H * 0.38 - rise * H * 0.5;
+      const sway = Math.sin(t * 0.4 + p.seed * 9) * H * 0.02 * age;
+      const op = Math.min(1, age * 9) * (1 - clamp((age - 0.55) / 0.45));
+      p.el.style.transform = `translate3d(${(p.x + sway).toFixed(1)}px,${y.toFixed(1)}px,0)`;
+      p.el.style.opacity = op.toFixed(3);
+      // letters loosen as it rises: drift apart and tilt a little, the first letters lead
+      const n = p.chs.length;
+      p.chs.forEach((c, i) => {
+        const k = clamp(age * 1.6 - (i / Math.max(1, n)) * 0.25);
+        const dx = (i - n / 2) * k * 0.09 * H * 0.12;
+        const dy = -k * k * H * 0.03 * (0.5 + hash(p.seed * 50 + i));
+        const born = clamp((t - p.born) * 3 - i * 0.12);
+        c.style.transform = `translate3d(${dx.toFixed(1)}px,${(dy + (1 - born) * H * 0.05).toFixed(1)}px,0) rotate(${(k * (hash(i + p.seed) - 0.5) * 14).toFixed(1)}deg)`;
+      });
+      return true;
+    });
   }
 }
 
 export const drift = def(
-  { id: 'drift', name: 'Drift', vibes: ['chill'], description: 'Half speed. Words rise slowly and fade like smoke. Made for slow songs.', swatch: ['#1e1940', '#fff8f0', '#f6b48d'] },
+  { id: 'drift', name: 'Drift', vibes: ['chill'], description: 'For slow songs: each word lifts off the horizon of a flat dusk and rises away like smoke.', swatch: ['#b8336a', '#fff1e6', '#ffc861'] },
   Drift,
 );

@@ -1,90 +1,123 @@
+/**
+ * Cutout: a ransom-note collage. Every word is torn from a different magazine (its own face,
+ * paper and ink, taken from the album palette) and slapped onto the board as it is sung.
+ * The whole line is laid out up front, so words land in place without the board reflowing.
+ */
 import { Base, def, type Changed } from '../base';
+import { luminance } from '../color';
 import type { StyleContext } from '../types';
 import { esc, fitText, FONT, h, hash, hashStr, noiseUrl } from '../util';
 
 const CSS = `
 .lv-cutout{background:var(--bg)}
-.lv-cutout .ct-glow{position:absolute;inset:0;background:radial-gradient(60% 70% at 50% 50%,color-mix(in oklab,var(--ac) 18%,transparent),transparent 70%)}
-.lv-cutout .ct-tex{position:absolute;inset:0;opacity:.25;mix-blend-mode:overlay}
-.lv-cutout .ct-box{position:absolute;inset:8% 6% 10%}
-.lv-cutout .ct-board{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);display:flex;flex-wrap:wrap;align-content:center;justify-content:center;gap:.22em .16em;font-size:calc(10*var(--t))}
-.lv-cutout .sc{position:relative;display:inline-block;transform:rotate(var(--r)) translateY(var(--y));filter:drop-shadow(.04em .06em 0 rgba(0,0,0,.5))}
-.lv-cutout .sc.new{animation:ctSlap .36s cubic-bezier(.2,1.5,.4,1) both}
-.lv-cutout .sc.dim{opacity:.38;filter:grayscale(.6) drop-shadow(.04em .06em 0 rgba(0,0,0,.5))}
-@keyframes ctSlap{from{transform:scale(1.7) rotate(calc(var(--r)*-3));opacity:0}to{transform:rotate(var(--r)) translateY(var(--y));opacity:1}}
-.lv-cutout .cut{display:inline-block;padding:.12em .18em .08em;line-height:1}
-.lv-cutout .tape{position:absolute;width:1.2em;height:.32em;background:color-mix(in oklab,#fff 55%,transparent);top:-.12em;left:50%;transform:translateX(-50%) rotate(-4deg);mix-blend-mode:screen}
-.lv-cutout .ct-meta{position:absolute;left:4%;bottom:4%;font-family:${FONT.hand};font-size:calc(2.4*var(--u));color:var(--fg);opacity:.85;transform:rotate(-2deg)}
+.lv-cutout .ct-tex{position:absolute;inset:0;opacity:.35;mix-blend-mode:soft-light}
+.lv-cutout .ct-box{position:absolute;inset:7% 5% 9%}
+.lv-cutout .ct-board{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);display:flex;flex-wrap:wrap;align-content:center;justify-content:center;gap:.2em .14em;line-height:1}
+.lv-cutout .sc{position:relative;display:inline-block;visibility:hidden;transform:rotate(var(--r)) translateY(var(--y))}
+.lv-cutout .sc.on{visibility:visible}
+.lv-cutout .sc.new{animation:ctSlap .34s cubic-bezier(.2,1.45,.4,1) both}
+@keyframes ctSlap{0%{transform:scale(1.8) rotate(calc(var(--r)*-4)) translateY(-.2em);opacity:0}45%{opacity:1}100%{transform:rotate(var(--r)) translateY(var(--y))}}
+.lv-cutout .sh{position:absolute;inset:0;background:rgba(0,0,0,.55);transform:translate(.05em,.07em);clip-path:var(--clip)}
+.lv-cutout .cut{position:relative;display:inline-block;padding:.13em .2em .09em;clip-path:var(--clip);background-blend-mode:multiply}
+.lv-cutout .cut::after{content:"";position:absolute;inset:0;background-image:var(--grain);background-size:180px;mix-blend-mode:multiply;opacity:.35}
+.lv-cutout .sc.now .cut{transform:scale(calc(1 + var(--pulse)*.04))}
+.lv-cutout .ct-meta{position:absolute;right:4%;bottom:4%;font-family:${FONT.hand};font-size:calc(2.6*var(--u));color:var(--fg);opacity:.9;transform:rotate(-3deg)}
+.lv-preview.lv-cutout .ct-meta{display:none}
 `;
 
-interface Kit {
+interface Face {
   f: string;
   w?: number;
   st?: string;
   up?: boolean;
   s: number;
-  bg: string;
-  c: string;
-  bd?: boolean;
+  ls?: string;
 }
 
-function kit(): Kit[] {
-  return [
-    { f: FONT.tall, bg: '#f4f1ea', c: '#111', up: true, s: 1.1 },
-    { f: FONT.display, st: 'italic', w: 900, bg: 'var(--c1)', c: '#111', s: 1 },
-    { f: FONT.heavy, bg: 'var(--ac)', c: 'var(--bg)', s: 0.85 },
-    { f: FONT.book, w: 700, bg: '#d9d3c4', c: '#1d1d1d', s: 1 },
-    { f: FONT.grotesk, w: 800, bg: 'var(--c2)', c: '#fff', s: 0.9 },
-    { f: FONT.mono, w: 700, bg: '#111', c: '#f4f1ea', s: 0.8, bd: true },
-    { f: FONT.hand, w: 700, bg: '#fff', c: 'var(--c3)', s: 1.1 },
-    { f: FONT.wide, w: 900, bg: 'var(--fg)', c: 'var(--bg)', s: 0.7, up: true },
-  ];
-}
+const FACES: Face[] = [
+  { f: FONT.tall, up: true, s: 1.12 },
+  { f: FONT.display, st: 'italic', w: 900, s: 1 },
+  { f: FONT.heavy, s: 0.84, ls: '-.03em' },
+  { f: FONT.book, w: 700, s: 1.02 },
+  { f: FONT.grotesk, w: 800, s: 0.92, ls: '-.03em' },
+  { f: FONT.mono, w: 700, s: 0.82, up: true },
+  { f: FONT.hand, w: 700, s: 1.15 },
+  { f: FONT.wide, w: 900, s: 0.7, up: true },
+  { f: FONT.display, w: 300, s: 1.05 },
+];
 
+/** Jagged scissor-cut outline. */
 function clip(n: number): string {
   const r = (a: number, b: number, k: number) => (a + hash(n * 13 + k) * (b - a)).toFixed(1);
-  return `polygon(${r(0, 4, 1)}% ${r(0, 10, 2)}%,${r(35, 55, 3)}% ${r(0, 6, 4)}%,${r(96, 100, 5)}% ${r(0, 10, 6)}%,${r(94, 100, 7)}% ${r(40, 60, 8)}%,${r(96, 100, 9)}% ${r(90, 100, 10)}%,${r(45, 65, 11)}% ${r(94, 100, 12)}%,${r(0, 5, 13)}% ${r(90, 100, 14)}%,${r(0, 6, 15)}% ${r(40, 60, 16)}%)`;
+  return `polygon(${r(0, 4, 1)}% ${r(0, 10, 2)}%,${r(30, 55, 3)}% ${r(0, 7, 4)}%,${r(95, 100, 5)}% ${r(0, 10, 6)}%,${r(94, 100, 7)}% ${r(40, 60, 8)}%,${r(96, 100, 9)}% ${r(90, 100, 10)}%,${r(45, 70, 11)}% ${r(93, 100, 12)}%,${r(0, 5, 13)}% ${r(90, 100, 14)}%,${r(0, 6, 15)}% ${r(35, 60, 16)}%)`;
 }
 
 class Cutout extends Base {
   box: HTMLElement;
-  board: HTMLElement;
   meta: HTMLElement;
-  K = kit();
+  papers: [string, string][] = [];
+  grain = noiseUrl(0.9, 180, 2);
   constructor(root: HTMLElement, ctx: StyleContext) {
     super(root, ctx, 'cutout', CSS);
-    h('div', 'ct-glow lv-bgx', this.el);
-    const t = h('div', 'ct-tex lv-bgx', this.el);
-    t.style.backgroundImage = noiseUrl(0.6, 200, 3);
+    const tex = h('div', 'ct-tex lv-bgx', this.el);
+    tex.style.backgroundImage = noiseUrl(0.6, 260, 3);
     this.box = h('div', 'ct-box', this.el);
-    this.board = h('div', 'ct-board', this.box);
     this.meta = h('div', 'ct-meta', this.el);
+    this.el.style.setProperty('--grain', this.grain);
+    this.onContext();
   }
+
+  protected onContext(): void {
+    // Paper stock: newsprint, black, and the album colors; ink is black or white for contrast.
+    const p = this.ctx.palette;
+    const dark = luminance(p.bg) < 0.06;
+    const stocks = ['#f3efe4', dark ? '#fbfaf6' : '#141414', p.accent, ...p.colors.slice(0, 4), '#e7dcc4', p.fg];
+    this.papers = stocks.map((bg) => [bg, luminance(bg) > 0.22 ? '#121212' : '#f6f3ea']);
+    if (this.box.firstElementChild) this.box.innerHTML = '';
+  }
+
   render(c: Changed): void {
     const m = this.model();
-    const base = Math.floor(hashStr(m.words.join(' ')) * 1000);
-    const n = m.mode === 'lyric' ? Math.max(0, m.wi) + 1 : m.words.length;
-    if (c.word || c.line || !this.board.firstChild) {
-      this.board.innerHTML = m.words
-        .slice(0, n)
+    const title = m.mode === 'title';
+    const ws = title ? [...m.words, ...(m.artist ? m.artist.split(/\s+/) : [])] : m.words;
+    const sig = `${title}|${m.li}|${ws.join(' ')}`;
+    let board = this.box.firstElementChild as HTMLElement | null;
+    if (!board || board.dataset.sig !== sig) {
+      const seed = hashStr(sig) * 1000;
+      let lastFace = -1;
+      let lastPaper = -1;
+      const html = ws
         .map((w, j) => {
-          const id = base + j * 7;
-          const k = this.K[Math.floor(hash(id) * this.K.length)];
-          const rot = ((hash(id + 5) - 0.5) * 12).toFixed(1);
-          const y = ((hash(id + 9) - 0.5) * 0.12).toFixed(2);
-          const isNew = c.word && (m.mode === 'lyric' ? j === n - 1 : false);
-          const dim = m.mode === 'title' && j !== m.wi;
-          const st = `font-family:${k.f};font-weight:${k.w ?? 400};font-style:${k.st ?? 'normal'};font-size:${k.s}em;background:${k.bg};color:${k.c};text-transform:${k.up ? 'uppercase' : 'none'};${k.bd ? 'outline:.04em solid #f4f1ea;outline-offset:-.1em;' : ''}clip-path:${clip(id)}`;
-          return `<span class="sc ${isNew ? 'new' : ''} ${dim ? 'dim' : ''}" style="--r:${rot}deg;--y:${y}em">${hash(id + 2) > 0.7 ? '<i class="tape"></i>' : ''}<span class="cut" style="${st}">${esc(w)}</span></span>`;
+          const n = seed + j * 9.7;
+          let fi = Math.floor(hash(n) * FACES.length);
+          if (fi === lastFace) fi = (fi + 3) % FACES.length;
+          let pi = Math.floor(hash(n + 2.2) * this.papers.length);
+          if (pi === lastPaper) pi = (pi + 2) % this.papers.length;
+          lastFace = fi;
+          lastPaper = pi;
+          const k = FACES[fi];
+          const [bg, ink] = this.papers[pi];
+          const rot = ((hash(n + 5) - 0.5) * 11).toFixed(1);
+          const y = ((hash(n + 8) - 0.5) * 0.12).toFixed(3);
+          const st = `font-family:${k.f};font-weight:${k.w ?? 400};font-style:${k.st ?? 'normal'};font-size:${k.s}em;background-color:${bg};color:${ink};text-transform:${k.up ? 'uppercase' : 'none'};letter-spacing:${k.ls ?? '0'}`;
+          return `<span class="sc" style="--r:${rot}deg;--y:${y}em;--clip:${clip(n)}"><span class="sh"></span><span class="cut" style="${st}">${esc(w)}</span></span>`;
         })
-        .join('');
-    }
-    fitText(this.board, { max: 10, min: 2, box: this.box });
-    this.meta.textContent = m.mode === 'lyric' ? `${m.title} — ${m.artist}` : m.tag ? `${m.artist} · ${m.tag.toLowerCase()}` : m.artist;
+        .join(' ');
+      this.box.innerHTML = `<div class="ct-board" data-sig="${sig.replace(/"/g, '')}">${html}</div>`;
+      board = this.box.firstElementChild as HTMLElement;
+      fitText(board, { max: 13, min: 2, box: this.box, w: 1, h: 1 });
+    } else if (!c.word) fitText(board, { max: 13, min: 2, box: this.box, w: 1, h: 1 });
+    board.querySelectorAll<HTMLElement>('.sc').forEach((el, j) => {
+      const on = title || j <= m.wi;
+      if (on && !el.classList.contains('on') && !title) el.classList.add('new');
+      el.classList.toggle('on', on);
+      el.classList.toggle('now', !title && j === m.wi);
+    });
+    this.meta.textContent = title ? '' : m.title;
   }
 }
 
 export const cutout = def(
-  { id: 'cutout', name: 'Cutout', vibes: ['paper', 'hype'], description: 'Every word is cut from a different magazine and slapped down on the beat.', swatch: ['#161514', '#f4f1ea', '#ff4f9a'] },
+  { id: 'cutout', name: 'Cutout', vibes: ['hype', 'paper'], description: 'A ransom-note collage: every word torn from a different magazine and slapped down as it is sung.', swatch: ['#1b1917', '#f3efe4', '#ff4f9a'] },
   Cutout,
 );

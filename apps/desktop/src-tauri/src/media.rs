@@ -3,8 +3,15 @@
 //! A background thread polls about 4 times a second, picks the best session, and emits
 //! "media:update" (NowPlaying or null) when something meaningful changes, and at least
 //! once a second while playing.
+//!
+//! Timing: Windows gives a timeline *snapshot* (Position + LastUpdatedTime). Spotify only
+//! refreshes it about every 4.5 s and on events (seek, pause, new song), so the live position
+//! is Position + (now - LastUpdatedTime) * rate while playing. Measured against Spotify this is
+//! exact to about 1 ms between snapshots. `positionAt` is the epoch ms that `positionMs` is
+//! true for, so the UI keeps extrapolating between events. When the Spotify Web API is linked,
+//! its position sample is used instead whenever it is newer than the Windows snapshot.
 
-use crate::types::{now_ms, Emitter, NowPlaying};
+use crate::types::{now_ms, Emitter, ExtClock, NowPlaying};
 use parking_lot::Mutex;
 use std::sync::mpsc;
 use std::sync::Arc;
@@ -19,6 +26,8 @@ pub enum MediaCmd {
 #[derive(Clone)]
 pub struct MediaHandle {
     pub current: Arc<Mutex<Option<NowPlaying>>>,
+    /// Latest position sample from the Spotify Web API (set by spotify.rs), if any.
+    pub ext: Arc<Mutex<Option<ExtClock>>>,
     tx: mpsc::Sender<MediaCmd>,
 }
 
@@ -98,16 +107,18 @@ fn app_preference(app_id: &str) -> i32 {
 
 pub fn start(emit: Emitter) -> MediaHandle {
     let current = Arc::new(Mutex::new(None));
+    let ext: Arc<Mutex<Option<ExtClock>>> = Arc::new(Mutex::new(None));
     let (tx, rx) = mpsc::channel();
     let cur = current.clone();
+    let ext2 = ext.clone();
     std::thread::Builder::new()
         .name("media".into())
         .spawn(move || {
             #[cfg(windows)]
-            win::run(emit, cur, rx);
+            win::run(emit, cur, ext2, rx);
             #[cfg(not(windows))]
             {
-                let _ = (emit, cur);
+                let _ = (emit, cur, ext2);
                 while let Ok(cmd) = rx.recv() {
                     match cmd {
                         MediaCmd::Action(_, r) | MediaCmd::Seek(_, r) => {
@@ -118,7 +129,7 @@ pub fn start(emit: Emitter) -> MediaHandle {
             }
         })
         .expect("spawn media thread");
-    MediaHandle { current, tx }
+    MediaHandle { current, ext, tx }
 }
 
 // ---------------------------------------------------------------------------
@@ -321,7 +332,7 @@ mod win {
         let _ = reply.send(res);
     }
 
-    pub fn run(emit: Emitter, current: Arc<Mutex<Option<NowPlaying>>>, rx: mpsc::Receiver<MediaCmd>) {
+    pub fn run(emit: Emitter, current: Arc<Mutex<Option<NowPlaying>>>, ext: Arc<Mutex<Option<ExtClock>>>, rx: mpsc::Receiver<MediaCmd>) {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
@@ -384,27 +395,51 @@ mod win {
                     .and_then(|i| i.PlaybackStatus())
                     .map(|st| st == Status::Playing)
                     .unwrap_or(false);
-                let now = now_ms();
                 let (mut duration_ms, mut position_ms) = (0i64, 0i64);
+                let mut snapshot_at = 0i64;
+                let mut rate = 1.0f64;
+                if playing {
+                    if let Ok(r) = s.GetPlaybackInfo().and_then(|i| i.PlaybackRate()).and_then(|r| r.Value()) {
+                        if r > 0.0 && r < 4.0 {
+                            rate = r;
+                        }
+                    }
+                }
+                let now;
                 if let Ok(tl) = s.GetTimelineProperties() {
                     let start = tl.StartTime().map(|t| t.Duration).unwrap_or(0);
                     let end = tl.EndTime().map(|t| t.Duration).unwrap_or(0);
                     let pos = tl.Position().map(|t| t.Duration).unwrap_or(0);
+                    let upd = tl.LastUpdatedTime().map(|d| d.UniversalTime).unwrap_or(0);
+                    now = now_ms();
                     duration_ms = ((end - start) / 10_000).max(0);
                     position_ms = ((pos - start) / 10_000).max(0);
-                    if playing {
-                        let upd = tl.LastUpdatedTime().map(|d| d.UniversalTime).unwrap_or(0);
-                        if upd > 0 {
-                            let upd_ms = winrt_to_epoch_ms(upd);
-                            let delta = now - upd_ms;
-                            if delta > 0 && delta < 6 * 3600 * 1000 {
-                                position_ms += delta;
-                            }
+                    if upd > 0 {
+                        snapshot_at = winrt_to_epoch_ms(upd);
+                    }
+                    if playing && snapshot_at > 0 {
+                        let delta = now - snapshot_at;
+                        if delta > 0 && delta < 6 * 3600 * 1000 {
+                            position_ms += (delta as f64 * rate).round() as i64;
                         }
                     }
-                    if duration_ms > 0 {
-                        position_ms = position_ms.min(duration_ms);
+                } else {
+                    now = now_ms();
+                }
+                // Spotify Web API sample: use it when it is for this song and newer than the
+                // Windows snapshot (e.g. Windows hasn't refreshed yet after a resume).
+                if source_for(&p.app_id, &title, &artist) == "spotify" {
+                    if let Some(x) = ext.lock().clone() {
+                        let same = !x.title.is_empty()
+                            && x.title.trim().eq_ignore_ascii_case(title.trim())
+                            && (duration_ms == 0 || x.duration_ms == 0 || (x.duration_ms - duration_ms).abs() <= 2500);
+                        if same && x.playing == playing && x.at_ms > snapshot_at && now - x.at_ms < 30_000 {
+                            position_ms = if playing { x.position_ms + (now - x.at_ms) } else { x.position_ms };
+                        }
                     }
+                }
+                if duration_ms > 0 {
+                    position_ms = position_ms.clamp(0, duration_ms);
                 }
 
                 // Cover: only redo when the track changes (retry a few times; players often
@@ -463,7 +498,9 @@ mod win {
                     } else {
                         l.position_ms
                     };
-                    let jumped = (n.position_ms - predicted).abs() > 1500;
+                    // Small corrections go out right away too (seeks, Web API corrections);
+                    // the UI only interpolates between updates, it never smooths them.
+                    let jumped = (n.position_ms - predicted).abs() > 150;
                     let heartbeat = n.playing && last_emit_at.elapsed() >= Duration::from_millis(1000);
                     meta_changed || jumped || heartbeat || had_cmds
                 }

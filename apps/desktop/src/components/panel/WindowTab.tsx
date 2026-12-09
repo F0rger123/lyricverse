@@ -44,7 +44,7 @@ export function WindowTab() {
                   title={`${m.name} ${m.width}x${m.height}`}
                   className={`absolute flex flex-col items-center justify-center gap-0.5 rounded-lg border-2 transition-all duration-300 ${
                     on
-                      ? 'border-lime bg-lime/15 text-lime shadow-[0_0_30px_-6px_rgba(212,240,76,0.7)]'
+                      ? 'border-accent bg-accent/15 text-accent'
                       : 'border-white/15 bg-white/5 text-muted hover:border-white/40 hover:text-ink'
                   }`}
                   style={{

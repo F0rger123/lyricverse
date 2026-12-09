@@ -52,7 +52,7 @@ export function StylePreview({
     handle.current?.setText(text);
   }, [text]);
 
-  const [bg, fg, ac] = swatch ?? ['#120a26', '#f3efff', '#d4f04c'];
+  const [bg, fg, ac] = swatch ?? ['#0B1422', '#F4F1EC', '#FF5A4E'];
   return (
     <div ref={wrapRef} className="preview" style={{ background: bg }}>
       <div className="ph" style={{ color: fg, textShadow: `0 0 18px ${ac}55` }} aria-hidden>

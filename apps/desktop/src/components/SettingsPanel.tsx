@@ -7,6 +7,7 @@ import { GlowTab } from './panel/GlowTab';
 import { LyricsTab } from './panel/LyricsTab';
 import { WindowTab } from './panel/WindowTab';
 import { PhoneTab } from './panel/PhoneTab';
+import { SpotifyTab } from './panel/SpotifyTab';
 import { PresetsTab } from './panel/PresetsTab';
 import { AboutTab } from './panel/AboutTab';
 
@@ -17,6 +18,7 @@ const CONTENT: Record<TabId, ComponentType> = {
   lyrics: LyricsTab,
   window: WindowTab,
   phone: PhoneTab,
+  spotify: SpotifyTab,
   presets: PresetsTab,
   about: AboutTab,
 };
@@ -28,6 +30,7 @@ const BLURB: Record<TabId, string> = {
   lyrics: 'Get the timing just right.',
   window: 'Where and how it shows.',
   phone: 'Your phone is the remote.',
+  spotify: 'Your library, on the big screen.',
   presets: 'Your favorite setups.',
   about: 'Version, updates and help.',
 };
@@ -57,23 +60,20 @@ export function SettingsPanel() {
   return (
     <div className="chrome fixed inset-0 z-40">
       <div
-        className={`absolute inset-0 bg-[radial-gradient(80%_80%_at_100%_50%,rgba(21,12,44,0.55),rgba(0,0,0,0.15))] transition-opacity duration-500 ${shown ? 'opacity-100' : 'opacity-0'}`}
+        className={`absolute inset-0 bg-navy/45 transition-opacity duration-500 ${shown ? 'opacity-100' : 'opacity-0'}`}
         onClick={() => openPanel(null)}
       />
       <aside
         role="dialog"
         aria-label="Lyricverse settings"
-        className={`grain absolute top-0 right-0 bottom-0 flex w-[min(720px,100vw)] overflow-hidden border-l border-white/10 bg-night/[0.86] shadow-[-40px_0_120px_-20px_rgba(0,0,0,0.85)] backdrop-blur-2xl backdrop-saturate-150 transition-transform duration-[520ms] ease-[cubic-bezier(.22,1,.36,1)] ${
+        className={`absolute top-0 right-0 bottom-0 flex w-[min(720px,100vw)] overflow-hidden border-l border-line bg-navy/[0.97] shadow-[-24px_0_60px_-20px_rgba(0,0,0,0.6)] backdrop-blur-xl transition-transform duration-[520ms] ease-[cubic-bezier(.22,1,.36,1)] ${
           shown ? 'translate-x-0' : 'translate-x-[104%]'
         }`}
       >
-        {/* ambient color */}
-        <div className="pointer-events-none absolute -top-40 -right-24 h-[420px] w-[420px] rounded-full bg-grape/40 blur-[110px]" />
-        <div className="pointer-events-none absolute -bottom-48 left-10 h-[360px] w-[360px] rounded-full bg-lime/[0.07] blur-[100px]" />
 
         {/* tab rail */}
-        <nav className="relative z-10 flex w-[96px] flex-none flex-col items-center gap-1 border-r border-white/[0.06] bg-black/20 py-5" aria-label="Settings sections">
-          <div className="mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-lime font-display text-[24px] font-black text-night italic shadow-[0_10px_30px_-8px_rgba(212,240,76,0.7)]">
+        <nav className="relative z-10 flex w-[96px] flex-none flex-col items-center gap-1 border-r border-line bg-panel/60 py-5" aria-label="Settings sections">
+          <div className="mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-accent font-display text-[24px] font-black text-navy italic">
             L
           </div>
           {TABS.map((t) => {
@@ -85,13 +85,13 @@ export function SettingsPanel() {
                 aria-selected={on}
                 onClick={() => openPanel(t.id)}
                 className={`group relative flex w-[78px] flex-col items-center gap-1 rounded-2xl py-2.5 text-[11px] font-semibold transition-all duration-200 ${
-                  on ? 'bg-white/[0.08] text-lime' : 'text-muted hover:bg-white/[0.04] hover:text-ink'
+                  on ? 'bg-raised text-ink' : 'text-muted hover:bg-panel hover:text-ink'
                 }`}
               >
-                <span className={`absolute top-1/2 -left-[9px] h-7 w-1 -translate-y-1/2 rounded-r-full bg-lime transition-all duration-300 ${on ? 'opacity-100' : 'opacity-0'}`} />
+                <span className={`absolute top-1/2 -left-[9px] h-7 w-1 -translate-y-1/2 rounded-r-full bg-accent transition-all duration-300 ${on ? 'opacity-100' : 'opacity-0'}`} />
                 <Icon name={t.id} size={21} className="transition-transform duration-300 group-hover:scale-110" />
                 {t.label}
-                {t.id === 'phone' && phones > 0 && <span className="absolute top-2 right-4 h-2 w-2 rounded-full bg-live shadow-[0_0_8px_#5dff9a]" />}
+                {t.id === 'phone' && phones > 0 && <span className="absolute top-2 right-4 h-2 w-2 rounded-full bg-good" />}
               </button>
             );
           })}
@@ -103,7 +103,7 @@ export function SettingsPanel() {
             <div key={tab} className="rise">
               <h2 className="font-display text-[40px] leading-[0.95] font-black tracking-[-0.035em]">
                 {label}
-                <span className="text-lime">.</span>
+                <span className="text-accent">.</span>
               </h2>
               <p className="mt-1.5 text-[14px] text-muted">{BLURB[tab]}</p>
             </div>

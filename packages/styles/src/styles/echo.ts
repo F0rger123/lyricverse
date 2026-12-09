@@ -1,94 +1,68 @@
+/**
+ * Echo: one word, huge, with a stack of solid colored echoes cascading down behind it like a
+ * delay pedal. The echoes land a beat behind the word and the stack breathes with the bass.
+ */
 import { Base, def, type Changed } from '../base';
 import type { StyleContext } from '../types';
 import { esc, fitText, FONT, h } from '../util';
 
+const N = 6;
+
 const CSS = `
-.lv-echo{background:radial-gradient(120% 100% at 50% 40%,color-mix(in oklab,var(--bg) 80%,var(--c2)),var(--bg) 70%)}
-.lv-echo .ec-blobs{position:absolute;inset:-10%;filter:blur(calc(7*var(--u))) saturate(1.2);opacity:.78}
-.lv-preview.lv-echo .ec-blobs{filter:blur(calc(4*var(--u)))}
-.lv-echo .ec-blob{position:absolute;border-radius:50%;mix-blend-mode:screen;will-change:transform}
-.lv-echo .ec-stage{position:absolute;left:4%;right:4%;top:22%;bottom:24%;display:flex;align-items:center;justify-content:center;perspective:calc(80*var(--u))}
-.lv-echo .ec-word{position:absolute;left:0;right:0;top:50%;text-align:center;white-space:nowrap;font-family:var(--lv-font,${FONT.display});font-weight:800;font-variation-settings:"opsz" 144,"SOFT" 100;letter-spacing:-.04em;line-height:1;color:var(--fg);transform:translateY(-50%)}
-.lv-echo .ec-word.main{transform:translateY(-50%) scale(calc(1 + var(--pulse)*.035));text-shadow:0 0 calc(4*var(--u)) color-mix(in oklab,var(--c1) 45%,transparent)}
-.lv-echo .ec-ghost{color:var(--fg);pointer-events:none;transition:transform .9s cubic-bezier(.2,.8,.2,1),opacity .9s,filter .9s}
-.lv-echo .ec-side{position:absolute;left:8%;right:8%;text-align:center;font-family:var(--lv-font,${FONT.display});font-weight:300;font-style:italic;color:var(--fg);font-size:calc(2.6*var(--t));opacity:.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:.01em}
-.lv-echo .ec-side b{font-style:normal;font-weight:700;color:var(--ac);opacity:.9;font-family:${FONT.mono};font-size:.45em;letter-spacing:.3em;vertical-align:middle;margin:0 1.2em}
-.lv-echo .ec-prev{top:12%}
-.lv-echo .ec-next{bottom:10%}
+.lv-echo{background:var(--bg);color:var(--fg)}
+.lv-echo .ec-box{position:absolute;left:4%;right:4%;top:10%;height:62%;display:flex;align-items:center;justify-content:center}
+.lv-echo .ec-stack{position:relative;font-family:var(--lv-font,${FONT.grotesk});font-weight:800;font-variation-settings:"opsz" 96;letter-spacing:-.055em;line-height:.9;white-space:nowrap;--sp:calc(.085em + var(--bass)*.05em)}
+.lv-echo .ec-l{display:block;padding:0 .06em}
+.lv-echo .ec-l+.ec-l{position:absolute;left:0;top:0}
+.lv-echo .ec-l.e{color:color-mix(in oklab,var(--ac) calc(100% - var(--k)*13%),var(--bg));transform:translateY(calc(var(--k)*var(--sp)));z-index:calc(10 - var(--k))}
+.lv-echo .ec-l.main{position:relative;color:var(--fg);z-index:20;transform:translateY(calc(var(--pulse)*-.03em))}
+.lv-echo .new .ec-l.main{animation:ecIn .42s cubic-bezier(.18,1.4,.4,1) both}
+.lv-echo .new .ec-l.e{animation:ecEcho .6s cubic-bezier(.2,1.2,.3,1) both;animation-delay:calc(70ms + var(--k)*55ms)}
+@keyframes ecIn{from{transform:translateY(-.35em) scale(1.12);opacity:0}40%{opacity:1}to{transform:none}}
+@keyframes ecEcho{from{transform:translateY(0);opacity:0}30%{opacity:1}}
+.lv-echo .ec-line{position:absolute;left:8%;right:8%;bottom:9%;text-align:center;font-family:${FONT.grotesk};font-weight:600;font-size:calc(2.5*var(--t));line-height:1.25;letter-spacing:-.01em;color:var(--fg)}
+.lv-echo .ec-line span{opacity:.35;transition:opacity .2s}
+.lv-echo .ec-line span.on{opacity:1}
+.lv-echo .ec-line span.now{color:var(--ac);opacity:1}
+.lv-echo .ec-line.title{font-weight:500;opacity:.8}
+.lv-preview.lv-echo .ec-line{display:none}
+.lv-preview.lv-echo .ec-box{top:5%;height:80%}
 `;
 
 class Echo extends Base {
-  blobs: HTMLElement[] = [];
-  stage: HTMLElement;
-  main: HTMLElement;
-  ghosts: HTMLElement[] = [];
-  prev: HTMLElement;
-  next: HTMLElement;
+  box: HTMLElement;
+  line: HTMLElement;
   constructor(root: HTMLElement, ctx: StyleContext) {
     super(root, ctx, 'echo', CSS);
-    const bl = h('div', 'ec-blobs lv-bgx', this.el);
-    const spec = [
-      [46, -8, 18, 1],
-      [40, 62, -14, 2],
-      [30, 40, 58, 3],
-      [24, 12, 60, 4],
-    ];
-    for (const [s, x, y, c] of spec) {
-      const b = h('div', 'ec-blob', bl);
-      b.style.cssText = `width:${s}%;aspect-ratio:1;left:${x}%;top:${y}%;background:var(--c${c})`;
-      this.blobs.push(b);
-    }
-    this.prev = h('div', 'ec-side ec-prev', this.el);
-    this.stage = h('div', 'ec-stage', this.el);
-    for (let i = 0; i < 4; i++) this.ghosts.push(h('div', 'ec-word ec-ghost', this.stage));
-    this.main = h('div', 'ec-word main', this.stage);
-    this.next = h('div', 'ec-side ec-next', this.el);
+    this.box = h('div', 'ec-box', this.el);
+    this.line = h('div', 'ec-line', this.el);
   }
+
   render(c: Changed): void {
     const m = this.model();
-    const wi = Math.max(0, m.wi);
-    const w = m.words[wi] ?? '';
-    if (c.word || c.line || this.main.textContent !== w) {
-      this.main.textContent = w;
-      this.ghosts.forEach((g, i) => {
-        const n = 4 - i;
-        g.textContent = w;
-        // start stacked on the word, then fall away behind it
-        g.style.transition = 'none';
-        g.style.transform = 'translateY(-50%)';
-        g.style.opacity = '0';
-        void g.offsetWidth;
-        g.style.transition = '';
-        g.style.transform = `translateY(calc(-50% + ${n * 5.5}*var(--u))) translateZ(calc(${-n * 6}*var(--u)))`;
-        g.style.opacity = String(0.34 - n * 0.065);
-        g.style.filter = this.preview ? '' : `blur(calc(${n * 0.5}*var(--u)))`;
-      });
+    const title = m.mode === 'title';
+    const word = title ? m.title : m.words[Math.max(0, m.wi)] ?? '';
+    const sig = `${title}|${m.li}|${word}|${m.wi}`;
+    if (this.box.dataset.sig !== sig) {
+      const fresh = !!this.box.dataset.sig && (c.word || c.line);
+      this.box.dataset.sig = sig;
+      let html = `<div class="ec-stack${fresh ? ' new' : ''}"><span class="ec-l main kin">${esc(word)}</span>`;
+      for (let k = N; k >= 1; k--) html += `<span class="ec-l e" style="--k:${k}" aria-hidden="true">${esc(word)}</span>`;
+      this.box.innerHTML = html + '</div>';
     }
-    const size = fitText(this.main, { max: 22, min: 5, box: this.stage, h: 0.9 });
-    this.ghosts.forEach((g) => (g.style.fontSize = `calc(${size}*var(--t))`));
-    let before: string;
-    let after: string;
-    if (m.mode === 'title') {
-      before = m.tag ? `<b>${esc(m.tag)}</b>` : '';
-      after = m.artist ? esc(m.artist) : '';
+    const st = this.box.firstElementChild as HTMLElement;
+    if (st) fitText(st, { max: title ? 16 : 24, min: 3, box: this.box, w: 0.94, h: 0.62 });
+    if (title) {
+      this.line.className = 'ec-line title';
+      this.line.textContent = m.artist;
     } else {
-      before = wi > 0 ? m.words.slice(Math.max(0, wi - 4), wi).map(esc).join(' ') : esc(m.prev.split(/\s+/).slice(-4).join(' '));
-      after = wi < m.words.length - 1 ? m.words.slice(wi + 1, wi + 5).map(esc).join(' ') : m.next ? `<b>next</b>${esc(m.next)}` : '';
+      this.line.className = 'ec-line';
+      this.line.innerHTML = m.words.map((w, j) => `<span class="${j < m.wi ? 'on' : j === m.wi ? 'now' : ''}">${esc(w)}</span>`).join(' ');
     }
-    this.prev.innerHTML = before;
-    this.next.innerHTML = after;
-  }
-  protected onTick(_dt: number, t: number): void {
-    const b = this.audio.bass;
-    this.blobs.forEach((el, i) => {
-      const x = Math.sin(t * (0.11 + i * 0.03) + i * 2) * 7;
-      const y = Math.cos(t * (0.09 + i * 0.025) + i) * 5;
-      el.style.transform = `translate(${x}%,${y}%) scale(${1 + b * 0.12 + Math.sin(t * 0.2 + i) * 0.08})`;
-    });
   }
 }
 
 export const echo = def(
-  { id: 'echo', name: 'Echo', vibes: ['chill'], description: 'One word at a time, with blurred copies falling behind it. Album colors drift underneath.', swatch: ['#0d0a12', '#f6e9ee', '#ff4fa3'] },
+  { id: 'echo', name: 'Echo', vibes: ['hype', 'chill'], description: 'One word at a time with a stack of colored echoes cascading behind it, breathing with the bass.', swatch: ['#120914', '#fff1f6', '#ff2e9a'] },
   Echo,
 );

@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
-import { transport, styleStep, useApp } from '../lib/store';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { setLiked, setRepeat, setShuffle, styleStep, syncNudge, transport, useApp } from '../lib/store';
 import { haptic } from '../lib/haptics';
 import { previewPalette } from '../lib/stylesBridge';
 import { TopBar, UpdateBanners } from '../components/Chrome';
@@ -8,7 +8,7 @@ import { VolumeDial } from '../components/VolumeDial';
 import { EffectsPad } from '../components/EffectsPad';
 import { StylePreview } from '../components/StylePreview';
 import { useBeatPulse } from '../components/ui';
-import { IconChevron, IconNext, IconPause, IconPlay, IconPrev } from '../components/icons';
+import { IconChevron, IconHeart, IconNext, IconPause, IconPlay, IconPrev, IconRepeat, IconShuffle } from '../components/icons';
 
 const SOURCE_LABEL: Record<string, string> = { spotify: 'Spotify', apple: 'Apple Music', youtube: 'YouTube', browser: 'Browser', other: 'Playing' };
 
@@ -17,6 +17,12 @@ function NowPlaying() {
   const np = s.nowPlaying;
   const artRef = useRef<HTMLDivElement>(null);
   useBeatPulse(artRef);
+  const [, force] = useState(0);
+  useEffect(() => {
+    if (!s.skipAt) return;
+    const t = setTimeout(() => force((x) => x + 1), 2600);
+    return () => clearTimeout(t);
+  }, [s.skipAt]);
   if (!np) {
     return (
       <div className="np">
@@ -36,8 +42,11 @@ function NowPlaying() {
       </div>
     );
   }
+  const skipping = s.skipAt > 0 && Date.now() - s.skipAt < 2500;
+  const sp = s.spotify;
+  const canLike = !!sp?.connected && np.source === 'spotify' && sp.liked !== null;
   return (
-    <div className="np">
+    <div className={`np ${skipping ? 'skipping' : ''}`}>
       <div className={`np-art ${np.playing ? 'playing' : ''}`} ref={artRef}>
         <div className="disc" />
         <div className="cover">
@@ -54,11 +63,70 @@ function NowPlaying() {
       <div className="np-meta">
         <h1 className="np-title">{np.title || 'Unknown song'}</h1>
         <div className="np-artist">{np.artist || 'Unknown artist'}</div>
-        <span className="src-chip">
-          {s.demo ? 'Demo' : SOURCE_LABEL[np.source] ?? 'Playing'}
-          {np.playing ? '' : ' · paused'}
-        </span>
+        <div className="np-row">
+          <span className="src-chip">
+            {s.demo ? 'Demo' : SOURCE_LABEL[np.source] ?? 'Playing'}
+            {np.playing ? '' : ' · paused'}
+          </span>
+          {canLike && <LikeButton on={!!sp?.liked} />}
+        </div>
       </div>
+    </div>
+  );
+}
+
+function LikeButton({ on }: { on: boolean }) {
+  const [pop, setPop] = useState(false);
+  return (
+    <button
+      type="button"
+      className={`heart ${on ? 'on' : ''} ${pop ? 'pop' : ''}`}
+      aria-label={on ? 'Remove from Liked Songs' : 'Save to Liked Songs'}
+      aria-pressed={on}
+      onClick={() => {
+        if (on) haptic.light();
+        else haptic.success();
+        setPop(!on);
+        setTimeout(() => setPop(false), 460);
+        setLiked(!on);
+      }}
+    >
+      <IconHeart size={22} filled={on} />
+    </button>
+  );
+}
+
+/** "Words early / late": moves the lyric timing in 100 ms steps. */
+function SyncNudge() {
+  const off = useApp().settings.lyrics.offsetMs;
+  const step = (d: number) => {
+    const next = off + d;
+    if (next === 0) haptic.medium();
+    else haptic.tick();
+    syncNudge(d);
+  };
+  const text = off === 0 ? 'In sync' : `${off > 0 ? '+' : '−'}${(Math.abs(off) / 1000).toFixed(1)} s`;
+  return (
+    <div className="sync" role="group" aria-label="Lyrics timing">
+      <button type="button" onClick={() => step(-100)} aria-label="Words are late: show them 0.1 seconds earlier">
+        <span aria-hidden>−</span> Earlier
+      </button>
+      <button
+        type="button"
+        className="sync-val"
+        aria-label={`Lyrics timing ${off} milliseconds. Tap to reset.`}
+        onClick={() => {
+          if (!off) return;
+          haptic.medium();
+          syncNudge(-off);
+        }}
+      >
+        <b className="tnum">{text}</b>
+        <small>{off ? 'tap to reset' : 'lyrics timing'}</small>
+      </button>
+      <button type="button" onClick={() => step(100)} aria-label="Words are early: show them 0.1 seconds later">
+        Later <span aria-hidden>+</span>
+      </button>
     </div>
   );
 }
@@ -84,12 +152,32 @@ function LyricLine() {
   );
 }
 
+const REPEAT_NEXT = { off: 'context', context: 'track', track: 'off' } as const;
+const REPEAT_LABEL = { off: 'Repeat is off', context: 'Repeating the playlist', track: 'Repeating this song' } as const;
+
 function Transport() {
-  const np = useApp().nowPlaying;
+  const s = useApp();
+  const np = s.nowPlaying;
+  const sp = s.spotify;
+  const extras = !!sp?.connected;
   const playRef = useRef<HTMLButtonElement>(null);
   useBeatPulse(playRef, 0.9);
   return (
-    <div className="transport">
+    <div className={`transport ${extras ? 'has-extras' : ''}`}>
+      {extras && (
+        <button
+          type="button"
+          className={`mini ${sp!.shuffle ? 'on' : ''}`}
+          aria-label={sp!.shuffle ? 'Shuffle is on' : 'Shuffle is off'}
+          aria-pressed={sp!.shuffle}
+          onClick={() => {
+            haptic.tick();
+            setShuffle(!sp!.shuffle);
+          }}
+        >
+          <IconShuffle />
+        </button>
+      )}
       <button
         type="button"
         className="side"
@@ -124,6 +212,19 @@ function Transport() {
       >
         <IconNext />
       </button>
+      {extras && (
+        <button
+          type="button"
+          className={`mini ${sp!.repeat !== 'off' ? 'on' : ''}`}
+          aria-label={REPEAT_LABEL[sp!.repeat]}
+          onClick={() => {
+            haptic.tick();
+            setRepeat(REPEAT_NEXT[sp!.repeat]);
+          }}
+        >
+          <IconRepeat one={sp!.repeat === 'track'} />
+        </button>
+      )}
     </div>
   );
 }
@@ -235,6 +336,7 @@ export function RemoteScreen() {
         <LyricLine />
         <SeekBar />
         <Transport />
+        <SyncNudge />
       </section>
       <section className="card">
         <div className="card-head">

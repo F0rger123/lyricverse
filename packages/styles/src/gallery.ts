@@ -2,7 +2,9 @@
  * Development gallery (not shipped in the apps). Every style as a live stage, fed by a simulated song.
  * URL params: ?t=<seconds> start position (renders a frame synchronously, for headless screenshots),
  * ?style=<id> open that style full screen, ?only=<id,id> show only those, ?inst=1 instrumental song,
- * ?cols=<n> grid columns, ?look=<json> look overrides, ?intro=desktop|phone play the intro at load.
+ * ?cols=<n> grid columns, ?look=<json> look overrides, ?intro=desktop|phone play the intro at load,
+ * ?album=<name> album palette, ?calm=0 allow flashes, ?thumbs=<id,id|all> phone-size (300 px) previews only,
+ * ?bare=1 hide header/panel (contact sheets).
  */
 import './fonts';
 import { DEFAULT_GLOW, DEFAULT_LOOK, type GlowSettings, type LookSettings, type SyncedLine } from '@lyricverse/shared';
@@ -56,8 +58,9 @@ let instrumental = qs.get('inst') === '1';
 let bpm = SONG.bpm;
 let playing = true;
 let songT = Number(qs.get('t') ?? 0) || 0;
+const calmFlashes = qs.get('calm') !== '0';
 
-const lines = () => (instrumental ? [] : buildLines({ synced: SAMPLE, plain: null, instrumental: false, source: 'gallery' }, SONG.durationMs));
+const lines = () => (instrumental ? [] : buildLines({ synced: SAMPLE, plain: null, instrumental: false, source: 'gallery', kind: 'synced', cached: false }, SONG.durationMs));
 let LINES = lines();
 
 function fakeArt(cols: string[]): string | null {
@@ -138,7 +141,7 @@ header p{margin:6px 0 0;color:var(--mute);max-width:60ch}
 
 const style = document.createElement('style');
 // Headless screenshots don't advance CSS animation time: jump entry animations to their end state.
-style.textContent = CSS + (qs.has('t') ? '.lv-stage *{animation-duration:0s!important;animation-delay:0s!important}' : '');
+style.textContent = CSS + (qs.has('t') ? '.lv-stage *{animation-duration:0s!important;animation-delay:0s!important;transition-duration:0s!important;transition-delay:0s!important}.viewer .vbar,.viewer .vname{display:none}' : '');
 document.head.appendChild(style);
 const app = document.getElementById('app')!;
 app.innerHTML = `
@@ -158,11 +161,12 @@ let filter = 'all';
 
 function opts(styleId: string) {
   const cols = ALBUMS[albumName] ?? [];
-  return { look, glow, styleId, albumColors: cols, artDataUrl: fakeArt(cols) };
+  return { look, glow, styleId, albumColors: cols, artDataUrl: fakeArt(cols), calmFlashes };
 }
 
+const solo = !!qs.get('style') || !!qs.get('thumbs');
 for (const s of STYLES) {
-  if (only && !only.includes(s.id)) continue;
+  if (solo || (only && !only.includes(s.id))) continue;
   const card = document.createElement('figure');
   card.className = 'card';
   card.style.margin = '0';
@@ -177,11 +181,21 @@ for (const s of STYLES) {
 // ---------- phone previews ----------
 const phones = document.getElementById('phones')!;
 const previews: ReturnType<typeof mountPreview>[] = [];
-for (const id of ['poster', 'neon', 'chrome', 'vinyl', 'paperback', 'pulse']) {
+const thumbIds = qs.get('thumbs') === 'all' ? STYLES.map((s) => s.id) : qs.get('thumbs')?.split(',') ?? (qs.get('style') ? [] : ['poster', 'neon', 'chrome', 'vinyl', 'paperback', 'pulse']);
+const thumbAlbum = qs.get('album') ? ALBUMS[qs.get('album')!] : undefined;
+for (const id of thumbIds) {
   const box = document.createElement('div');
   box.className = 'pv';
+  if (qs.get('thumbs')) box.style.cssText = 'width:300px;height:169px';
   phones.appendChild(box);
-  previews.push(mountPreview(box, id, { text: 'Turn it up until the ceiling shakes', animate: true }));
+  previews.push(mountPreview(box, id, { text: 'Turn it up until the ceiling shakes', animate: !qs.has('t'), palette: thumbAlbum?.length ? { colors: thumbAlbum } : undefined }));
+}
+if (qs.get('bare') === '1' || qs.get('thumbs')) {
+  document.querySelector('header')!.remove();
+  document.getElementById('panel')!.style.display = 'none';
+  (document.querySelector('.phones h3') as HTMLElement).remove();
+  document.body.style.background = '#222';
+  phones.style.padding = '12px';
 }
 
 // ---------- viewer ----------
@@ -307,7 +321,7 @@ rng(gSong, 'Seek', 0, SONG.durationMs / 1000, songT, (v) => (songT = v));
 btn(gSong, 'Intro (desktop)', () => playIntro(document.body, { variant: 'desktop', skippable: true }));
 btn(gSong, 'Intro (phone)', () => {
   const box = document.createElement('div');
-  box.style.cssText = 'position:fixed;z-index:100;left:50%;top:50%;width:390px;height:780px;transform:translate(-50%,-50%);border-radius:28px;overflow:hidden;background:#150c2c';
+  box.style.cssText = 'position:fixed;z-index:100;left:50%;top:50%;width:390px;height:780px;transform:translate(-50%,-50%);border-radius:28px;overflow:hidden;background:#0F1A2B';
   document.body.appendChild(box);
   playIntro(box, { variant: 'phone', skippable: true }).then(() => box.remove());
 });
@@ -374,7 +388,7 @@ if (qs.get('intro') === 'desktop' || qs.get('intro') === 'phone') {
   let host = document.body;
   if (qs.get('intro') === 'phone') {
     host = document.createElement('div');
-    host.style.cssText = 'position:fixed;z-index:100;left:50%;top:50%;width:390px;height:780px;transform:translate(-50%,-50%);border-radius:28px;overflow:hidden;background:#150c2c';
+    host.style.cssText = 'position:fixed;z-index:100;left:50%;top:50%;width:390px;height:780px;transform:translate(-50%,-50%);border-radius:28px;overflow:hidden;background:#0F1A2B';
     document.body.appendChild(host);
   }
   playIntro(host, { variant: qs.get('intro') as 'desktop' | 'phone', skippable: true });

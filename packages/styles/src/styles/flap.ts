@@ -1,172 +1,213 @@
-import { Base, def, type Changed } from '../base';
-import type { AudioState, StyleContext } from '../types';
-import { esc, FONT, h } from '../util';
+import { def, type Changed } from '../base';
+import { contrast } from '../color';
+import type { StyleContext } from '../types';
+import { FONT, h, hash } from '../util';
+import { E, Kinetic } from './kit';
 
+/**
+ * Split flap: a departure board of big mechanical tiles. Each new line clatters in, every tile
+ * flipping through a few letters on a real hinged leaf; the sung word's tiles turn color.
+ */
 const CSS = `
-.lv-flap{background:color-mix(in oklab,var(--bg) 70%,#000)}
-.lv-flap .fp-board{position:absolute;left:4%;right:4%;top:8%;bottom:8%;display:flex;flex-direction:column;gap:calc(1.2*var(--u));padding:calc(2.4*var(--u));border-radius:calc(1.4*var(--u));background:linear-gradient(180deg,color-mix(in oklab,var(--bg) 60%,#000),color-mix(in oklab,var(--bg) 40%,#000));box-shadow:inset 0 0 0 calc(.3*var(--u)) color-mix(in oklab,var(--fg) 12%,transparent),0 calc(2*var(--u)) calc(5*var(--u)) rgba(0,0,0,.5)}
-.lv-flap .fp-head{display:flex;justify-content:space-between;align-items:center;font-family:${FONT.grotesk};font-weight:800;font-size:calc(1.7*var(--u));letter-spacing:.24em;text-transform:uppercase;color:var(--ac);padding:0 calc(.4*var(--u)) calc(.6*var(--u));border-bottom:calc(.2*var(--u)) solid color-mix(in oklab,var(--fg) 15%,transparent)}
-.lv-flap .fp-head span:last-child{color:var(--fg);opacity:.75;letter-spacing:.1em}
-.lv-flap .fp-row{display:flex;align-items:center;gap:calc(1*var(--u));flex:1;min-height:0}
-.lv-flap .fp-lab{width:calc(7*var(--u));flex:none;font-family:${FONT.mono};font-weight:700;font-size:calc(1.15*var(--u));letter-spacing:.18em;color:var(--fg);opacity:.55}
-.lv-flap .fp-row.now .fp-lab{color:var(--ac);opacity:1}
-.lv-flap .fp-cells{flex:1;display:grid;grid-template-columns:repeat(var(--cols),1fr);gap:calc(.35*var(--u));height:100%}
-.lv-flap .fp-c{position:relative;border-radius:calc(.35*var(--u));background:linear-gradient(180deg,#1f1f22 0 49.4%,#111113 50.6% 100%);display:flex;align-items:center;justify-content:center;font-family:var(--lv-font,${FONT.mono});font-weight:700;color:#efeae0;overflow:hidden;box-shadow:inset 0 calc(.15*var(--u)) 0 rgba(255,255,255,.06),0 calc(.15*var(--u)) calc(.3*var(--u)) rgba(0,0,0,.6);perspective:calc(20*var(--u))}
-.lv-flap .fp-c::after{content:"";position:absolute;left:0;right:0;top:50%;height:calc(.12*var(--u));background:rgba(0,0,0,.75)}
-.lv-flap .fp-c span{display:block;line-height:1}
-.lv-flap .fp-c.f span{animation:fpFlip .09s ease-out}
-.lv-flap .fp-c.g span{animation:fpFlip2 .09s ease-out}
-@keyframes fpFlip{from{transform:rotateX(75deg);filter:brightness(1.8)}to{transform:none}}
-@keyframes fpFlip2{from{transform:rotateX(75deg);filter:brightness(1.8)}to{transform:none}}
-.lv-flap .fp-c.on{color:var(--fg)}
-.lv-flap .fp-c.cur{color:var(--bg);background:linear-gradient(180deg,var(--ac) 0 49.4%,color-mix(in oklab,var(--ac) 82%,#000) 50.6% 100%)}
-.lv-flap .fp-row.next .fp-c{color:#9a958c}
-.lv-flap .fp-row.dim .fp-c{color:#c8c2b6}
+.lv-flap .fp-board{position:absolute;left:50%;top:50%;width:max-content;display:grid;gap:calc(.55*var(--u));transform:translate(-50%,-50%)}
+.lv-flap .fp-c{position:relative;width:var(--cw);height:var(--chh);perspective:calc(30*var(--u));font-family:var(--lv-font,${FONT.heavy});font-size:calc(var(--chh)*.72);line-height:1;text-transform:uppercase;--tile:#171717;--ink:#f2eee4}
+.lv-flap .fp-c.now{--tile:var(--ac);--ink:var(--nowink)}
+.lv-flap .fp-c.past{--ink:#f2eee4}
+.lv-flap .fp-c.up{--ink:#8e8a82}
+.lv-flap .fp-h{position:absolute;left:0;right:0;height:50%;overflow:hidden;background:var(--tile);color:var(--ink);backface-visibility:hidden}
+.lv-flap .fp-h.t{top:0;border-radius:calc(.5*var(--u)) calc(.5*var(--u)) 0 0;background:linear-gradient(180deg,color-mix(in oklab,var(--tile) 92%,#fff),var(--tile))}
+.lv-flap .fp-h.b{bottom:0;border-radius:0 0 calc(.5*var(--u)) calc(.5*var(--u));background:linear-gradient(180deg,color-mix(in oklab,var(--tile) 88%,#000),var(--tile))}
+.lv-flap .fp-h span{position:absolute;left:0;right:0;height:200%;display:flex;align-items:center;justify-content:center}
+.lv-flap .fp-h.t span{top:0}
+.lv-flap .fp-h.b span{bottom:0}
+.lv-flap .fp-leaf{z-index:2;will-change:transform}
+.lv-flap .fp-leaf.t{transform-origin:50% 100%}
+.lv-flap .fp-leaf.b{transform-origin:50% 0}
+.lv-flap .fp-c::after{content:"";position:absolute;left:0;right:0;top:50%;height:calc(.18*var(--u));margin-top:calc(-.09*var(--u));background:rgba(0,0,0,.55);z-index:3}
+.lv-flap .fp-c::before{content:"";position:absolute;inset:0;border-radius:calc(.5*var(--u));box-shadow:0 calc(.5*var(--u)) calc(1*var(--u)) rgba(0,0,0,.35)}
 `;
 
-const CHARSET = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,!?\'-&:';
+const CHARSET = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,!?\'-&';
+const STEP = 0.075;
 
 interface Cell {
   el: HTMLElement;
-  span: HTMLElement;
+  top: HTMLElement;
+  bot: HTMLElement;
+  leaf: HTMLElement;
   cur: string;
-  target: string;
+  queue: string[];
+  from: string;
+  to: string;
+  t: number;
   delay: number;
-  acc: number;
+  side: 't' | 'b' | '';
+  word: number;
 }
 
-function wrap(text: string, cols: number, rows: number): string[] {
-  const ws = text.split(/\s+/).filter(Boolean);
-  const out: string[] = [];
-  let line = '';
-  for (const w0 of ws) {
+function wrap(ws: string[], cols: number): { text: string; word: number }[][] {
+  const rows: { text: string; word: number }[][] = [];
+  let row: { text: string; word: number }[] = [];
+  let len = 0;
+  ws.forEach((w0, wi) => {
     const w = w0.slice(0, cols);
-    if (!line) line = w;
-    else if (line.length + 1 + w.length <= cols) line += ' ' + w;
-    else {
-      out.push(line);
-      line = w;
+    const need = (len ? 1 : 0) + w.length;
+    if (len && len + need > cols) {
+      rows.push(row);
+      row = [];
+      len = 0;
     }
-  }
-  if (line) out.push(line);
-  while (out.length < rows) out.push('');
-  return out.slice(0, rows);
+    if (len) row.push({ text: ' ', word: -1 });
+    for (const ch of w) row.push({ text: ch, word: wi });
+    len += (len ? 1 : 0) + w.length;
+  });
+  if (row.length) rows.push(row);
+  return rows;
 }
 
-class Flap extends Base {
+class Flap extends Kinetic {
   board: HTMLElement;
-  head: HTMLElement;
-  rows: { el: HTMLElement; cells: Cell[] }[] = [];
-  cols = 18;
+  cells: Cell[] = [];
+  cols = 0;
+  rows = 0;
+  shown = '';
+  wiShown = -2;
   constructor(root: HTMLElement, ctx: StyleContext) {
     super(root, ctx, 'flap', CSS);
     this.board = h('div', 'fp-board', this.el);
-    this.head = h('div', 'fp-head', this.board);
-    this.build();
+    this.onContext();
   }
-  build() {
-    this.cols = this.preview ? 14 : 18;
-    this.rows.forEach((r) => r.el.remove());
-    this.rows = [];
-    const labels = ['NOW', '', '', 'NEXT'];
-    labels.forEach((lab, ri) => {
-      const row = h('div', `fp-row ${ri < 3 ? 'now' : 'next'}`, this.board);
-      h('div', 'fp-lab', row, lab);
-      const cells = h('div', 'fp-cells', row);
-      cells.style.setProperty('--cols', String(this.cols));
-      const cs: Cell[] = [];
-      for (let i = 0; i < this.cols; i++) {
-        const el = h('div', 'fp-c', cells);
-        const span = h('span', '', el, ' ');
-        cs.push({ el, span, cur: ' ', target: ' ', delay: 0, acc: 0 });
-      }
-      this.rows.push({ el: row, cells: cs });
-    });
-    this.sizeFont();
+  protected onContext(): void {
+    const a = this.ctx.palette.accent;
+    this.el.style.setProperty('--nowink', contrast('#141414', a) >= contrast('#f2eee4', a) ? '#141414' : '#f2eee4');
   }
-  sizeFont() {
-    const c = this.rows[0]?.cells[0]?.el;
-    if (!c) return;
-    const fs = Math.min(c.clientHeight * 0.62, c.clientWidth * 1.2);
-    for (const r of this.rows) for (const cell of r.cells) cell.el.style.fontSize = `${fs.toFixed(1)}px`;
+  build(cols: number, rows: number): void {
+    if (cols === this.cols && rows === this.rows) return;
+    this.cols = cols;
+    this.rows = rows;
+    this.board.innerHTML = '';
+    this.cells = [];
+    const cw = Math.min(90 / cols - 0.55, ((46 / rows - 0.55) / 1.4));
+    this.board.style.gridTemplateColumns = `repeat(${cols},auto)`;
+    this.el.style.setProperty('--cw', `calc(${cw.toFixed(3)}*var(--u))`);
+    this.el.style.setProperty('--chh', `calc(${(cw * 1.4).toFixed(3)}*var(--u))`);
+    for (let i = 0; i < cols * rows; i++) {
+      const el = h('div', 'fp-c up', this.board);
+      const top = h('div', 'fp-h t', el);
+      const bot = h('div', 'fp-h b', el);
+      const leaf = h('div', 'fp-h fp-leaf t', el);
+      h('span', '', top, ' ');
+      h('span', '', bot, ' ');
+      h('span', '', leaf, ' ');
+      leaf.style.visibility = 'hidden';
+      this.cells.push({ el, top, bot, leaf, cur: ' ', queue: [], from: ' ', to: ' ', t: 0, delay: 0, side: '', word: -1 });
+    }
   }
   render(c: Changed): void {
     const m = this.model();
-    const up = (s: string) => s.toUpperCase().replace(/[^A-Z0-9.,!?'\-&: ]/g, '');
-    const main = m.mode === 'lyric' ? m.words.map(up) : [up(m.title)];
-    // lay out the main text over three rows, tracking which cells belong to which word
-    const raw = wrap(main.join(' '), this.cols, 3);
-    const used = raw.filter(Boolean).length;
-    const off = used < 3 ? Math.floor((3 - used) / 2) : 0;
-    const lines = [...new Array(off).fill(''), ...raw.filter(Boolean), '', '', ''].slice(0, 3);
-    const nextText = wrap(up(m.mode === 'lyric' ? m.next : m.artist ? `BY ${m.artist}` : ''), this.cols, 1)[0];
-    let wordIdx = 0;
-    let charInWord = 0;
-    const flat = m.mode === 'lyric' ? m.words.map(up) : main;
-    lines.forEach((ln, ri) => {
-      const row = this.rows[ri];
-      const pad = Math.floor((this.cols - ln.length) / 2);
-      row.cells.forEach((cell, i) => {
-        const ch = ln[i - pad] ?? ' ';
-        const k = i - pad;
-        let owner = -1;
-        if (k >= 0 && k < ln.length && ch !== ' ') {
-          owner = wordIdx;
-          charInWord++;
-          if (charInWord >= (flat[wordIdx]?.slice(0, this.cols).length ?? 0)) {
-            wordIdx++;
-            charInWord = 0;
-          }
-        }
-        this.setCell(cell, ch, i * 0.025 + ri * 0.05, c.line);
-        cell.el.classList.toggle('on', m.mode === 'title' || (owner >= 0 && owner < m.wi));
-        cell.el.classList.toggle('cur', m.mode === 'lyric' && owner >= 0 && owner === m.wi);
-      });
-    });
-    const nr = this.rows[3];
-    const pad = Math.floor((this.cols - nextText.length) / 2);
-    nr.cells.forEach((cell, i) => this.setCell(cell, nextText[i - pad] ?? ' ', 0.3 + i * 0.02, c.line));
-    this.head.innerHTML = `<span>${m.mode === 'lyric' ? 'Departures' : esc(m.tag || 'Now boarding')}</span><span>${esc(m.title)}${m.artist ? ' · ' + esc(m.artist) : ''}</span>`;
-    this.sizeFont();
-  }
-  setCell(cell: Cell, ch: string, delay: number, stagger: boolean) {
-    if (cell.target === ch) return;
-    cell.target = ch;
-    cell.delay = stagger ? delay : 0;
-    cell.acc = 0;
-  }
-  resize(): void {
-    this.sizeFont();
-  }
-  protected onContext(): void {
-    if ((this.preview ? 14 : 18) !== this.cols) this.build();
-  }
-  protected onTick(dt: number, _t: number, _a: AudioState): void {
-    for (const r of this.rows)
-      for (const cell of r.cells) {
-        if (cell.cur === cell.target) continue;
-        if (cell.delay > 0) {
-          cell.delay -= dt;
-          continue;
-        }
-        cell.acc += dt;
-        if (cell.acc < 0.045) continue;
-        cell.acc = 0;
-        // step through the charset toward the target, like a real flap unit (capped number of flips)
-        const ci = CHARSET.indexOf(cell.cur);
-        const ti = CHARSET.indexOf(cell.target);
-        const dist = (ti - ci + CHARSET.length) % CHARSET.length;
-        cell.cur = dist > 5 ? CHARSET[(ti - 5 + CHARSET.length) % CHARSET.length] : CHARSET[(ci + 1) % CHARSET.length];
-        if (ti < 0) cell.cur = cell.target;
-        cell.span.textContent = cell.cur;
-        const odd = cell.el.classList.contains('f');
-        cell.el.classList.toggle('f', !odd);
-        cell.el.classList.toggle('g', odd);
+    const title = m.mode === 'title';
+    const ws = (title ? [m.title, ...(m.artist ? ['\n', m.artist] : [])].join(' ').split(' ') : m.words).map((w) => w.toUpperCase());
+    const key = title ? `T|${m.title}|${m.artist}` : `L|${m.li}`;
+    if (key !== this.shown) {
+      this.shown = key;
+      const longest = Math.max(4, ...ws.map((w) => w.length));
+      const total = ws.join(' ').length;
+      let cols = Math.max(longest, Math.min(15, Math.ceil(total / 2) + 1), 8);
+      cols = Math.min(cols, 18);
+      let rows = wrap(ws, cols);
+      if (rows.length > 3) {
+        cols = Math.min(22, Math.ceil(total / 3) + 2);
+        rows = wrap(ws, cols);
       }
+      // title: the artist gets its own row, in the dimmer ink
+      if (title) {
+        const tw = m.title.toUpperCase().split(' ').filter(Boolean);
+        const aw = m.artist ? m.artist.toUpperCase().split(' ').filter(Boolean) : [];
+        cols = Math.min(18, Math.max(8, ...tw.map((w) => w.length), aw.join(' ').length, Math.ceil(tw.join(' ').length / 2) + 1));
+        rows = [...wrap(tw, cols), ...wrap(aw, cols).map((r) => r.map((it) => ({ ...it, word: it.word < 0 ? -1 : 1000 })))];
+      }
+      const nr = Math.max(2, Math.min(title ? 4 : 3, rows.length));
+      this.build(cols, nr);
+      const pad = Math.floor((nr - Math.min(nr, rows.length)) / 2);
+      for (let r = 0; r < nr; r++) {
+        const row = rows[r - pad] ?? [];
+        const off = Math.floor((cols - row.length) / 2);
+        for (let k = 0; k < cols; k++) {
+          const cell = this.cells[r * cols + k];
+          const it = row[k - off];
+          const target = it ? (CHARSET.includes(it.text) ? it.text : it.text === ' ' ? ' ' : '?') : ' ';
+          cell.word = it ? it.word : -1;
+          this.queueTo(cell, target, r * cols + k, k);
+        }
+      }
+      this.lineAt = this.clk;
+    }
+    const wi = title ? 99 : m.wi;
+    if (wi !== this.wiShown || c.line) {
+      this.wiShown = wi;
+      this.mark({ line: false, word: true });
+      for (const cell of this.cells) {
+        const st = cell.word < 0 || cell.word === 1000 ? 'up' : title || cell.word < wi ? 'past' : cell.word === wi ? 'now' : 'up';
+        cell.el.className = 'fp-c ' + st;
+      }
+    }
+  }
+  queueTo(cell: Cell, target: string, i: number, col: number): void {
+    if (cell.cur === target && !cell.queue.length) return;
+    if (this.amt < 0.05) {
+      cell.queue = [];
+      this.setStatic(cell, target, target);
+      cell.cur = target;
+      return;
+    }
+    const q: string[] = [];
+    const ci = Math.max(0, CHARSET.indexOf(cell.cur));
+    const steps = 2 + Math.floor(hash(i * 1.3 + this.clk) * 4);
+    for (let s = 1; s < steps; s++) q.push(CHARSET[(ci + s * 3 + Math.floor(hash(i + s) * 5)) % CHARSET.length]);
+    q.push(target);
+    cell.queue = q;
+    cell.delay = this.clk + col * 0.028 + hash(i * 7.1) * 0.05;
+  }
+  setStatic(cell: Cell, topCh: string, botCh: string): void {
+    (cell.top.firstChild as HTMLElement).textContent = topCh;
+    (cell.bot.firstChild as HTMLElement).textContent = botCh;
+  }
+  protected onTick(): void {
+    for (const cell of this.cells) {
+      if (!cell.side) {
+        if (!cell.queue.length || this.clk < cell.delay) continue;
+        cell.from = cell.cur;
+        cell.to = cell.queue.shift()!;
+        cell.t = this.clk;
+        cell.side = 't';
+        this.setStatic(cell, cell.to, cell.from);
+        cell.leaf.className = 'fp-h fp-leaf t';
+        (cell.leaf.firstChild as HTMLElement).textContent = cell.from;
+        cell.leaf.style.visibility = 'visible';
+      }
+      const k = (this.clk - cell.t) / STEP;
+      if (k < 0.5) {
+        cell.leaf.style.transform = `rotateX(${(-E.inQuad(k * 2) * 90).toFixed(1)}deg)`;
+      } else if (k < 1) {
+        if (cell.side === 't') {
+          cell.side = 'b';
+          cell.leaf.className = 'fp-h fp-leaf b';
+          (cell.leaf.firstChild as HTMLElement).textContent = cell.to;
+        }
+        cell.leaf.style.transform = `rotateX(${((1 - E.outCubic((k - 0.5) * 2)) * 90).toFixed(1)}deg)`;
+      } else {
+        cell.cur = cell.to;
+        this.setStatic(cell, cell.to, cell.to);
+        cell.leaf.style.visibility = 'hidden';
+        cell.side = '';
+        cell.delay = this.clk;
+      }
+    }
+    this.board.style.transform = `translate(-50%,-50%) scale(${(1 + this.hit * 0.01 * Math.min(1, this.amt)).toFixed(4)})`;
   }
 }
 
 export const flap = def(
-  { id: 'flap', name: 'Departures', vibes: ['hype'], description: 'A clattering split-flap station board flips each line into place letter by letter.', swatch: ['#16161a', '#f4efe2', '#ffc21a'] },
+  { id: 'flap', name: 'Split flap', vibes: ['chill'], description: 'A departure board of big mechanical tiles; every line clatters in and the sung word turns color.', swatch: ['#e8e2d4', '#f2eee4', '#ffb400'] },
   Flap,
 );

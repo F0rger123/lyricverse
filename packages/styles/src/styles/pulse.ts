@@ -1,68 +1,131 @@
-import { Base, def, type Changed } from '../base';
+/**
+ * Pulse (beat scene): a flat sun-disc that breathes with the bass and sends sonar rings out on
+ * every beat; a small moon keeps time around it. The song title is set huge across the disc and
+ * knocked out where it crosses it, like a screen-printed record sleeve.
+ */
+import { Base, def, FitCanvas, type Changed } from '../base';
 import type { AudioState, StyleContext } from '../types';
-import { esc, FONT, h } from '../util';
+import { approach, esc, fitText, FONT, h } from '../util';
+
+const CX = 0.63;
+const CY = 0.47;
+const R = 0.33; // of height
 
 const CSS = `
-.lv-pulse{background:radial-gradient(90% 90% at 50% 45%,color-mix(in oklab,var(--c1) 14%,var(--bg)),var(--bg) 70%)}
-.lv-pulse .pl-c{position:absolute;left:50%;top:44%;width:0;height:0}
-.lv-pulse .pl-halo{position:absolute;width:calc(64*var(--u));height:calc(64*var(--u));left:calc(-32*var(--u));top:calc(-32*var(--u));border-radius:50%;background:radial-gradient(circle,color-mix(in oklab,var(--c1) 45%,transparent),transparent 62%);opacity:calc(.45 + var(--pulse)*.5)}
-.lv-pulse .pl-orb{position:absolute;width:calc(28*var(--u));height:calc(28*var(--u));left:calc(-14*var(--u));top:calc(-14*var(--u));border-radius:50%;
-  background:radial-gradient(circle at 38% 32%,color-mix(in oklab,var(--c2) 50%,#fff),var(--c1) 36%,var(--c3) 72%,transparent 73.5%);filter:blur(calc(.5*var(--u)));transform:scale(calc(1 + var(--pulse)*.2 + var(--bass)*.06))}
-.lv-pulse .pl-core{position:absolute;width:calc(28*var(--u));height:calc(28*var(--u));left:calc(-14*var(--u));top:calc(-14*var(--u));border-radius:50%;background:conic-gradient(from 0deg,transparent,color-mix(in oklab,#fff 30%,transparent),transparent 40%);mix-blend-mode:overlay;opacity:.7}
-.lv-pulse .pl-ring{position:absolute;width:calc(28*var(--u));height:calc(28*var(--u));left:calc(-14*var(--u));top:calc(-14*var(--u));border-radius:50%;border:calc(.25*var(--u)) solid color-mix(in oklab,var(--c2) 70%,#fff);pointer-events:none}
-.lv-pulse .pl-bars{position:absolute;left:4%;right:4%;bottom:0;height:16%;display:flex;align-items:flex-end;gap:calc(.35*var(--u));opacity:.85}
-.lv-pulse .pl-bars div{flex:1;background:linear-gradient(color-mix(in oklab,var(--c2) 60%,#fff),var(--c3));border-radius:calc(.3*var(--u)) calc(.3*var(--u)) 0 0;height:10%;transform-origin:bottom}
-.lv-pulse .pl-meta{position:absolute;left:10%;right:10%;top:73%;text-align:center}
-.lv-pulse .pl-title{font-family:var(--lv-font,${FONT.display});font-style:italic;font-weight:600;font-variation-settings:"opsz" 144;font-size:calc(3.2*var(--t));letter-spacing:-.02em;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.92}
-.lv-pulse .pl-sub{margin-top:calc(.6*var(--u));font-family:${FONT.mono};font-size:calc(1.15*var(--u));letter-spacing:.3em;text-transform:uppercase;color:color-mix(in oklab,var(--fg) 60%,var(--c2))}
-.lv-pulse .pl-line{font-family:var(--lv-font,${FONT.display});font-size:calc(3*var(--t));color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.lv-pulse .pl-line .up{opacity:.35}
+.lv-pulse{background:var(--bg);color:var(--fg);--cx:${CX * 100}%;--cy:${CY * 100}%}
+.lv-pulse .pl-disc{position:absolute;inset:0;background:var(--ac);clip-path:circle(${R * 100}cqh at var(--cx) var(--cy));transform-origin:var(--cx) var(--cy);will-change:transform}
+.lv-pulse .pl-txt{position:absolute;left:5%;right:5%;top:20%;height:54%;display:flex;flex-direction:column;justify-content:center;transform-origin:var(--cx) var(--cy)}
+.lv-pulse .pl-t{font-family:var(--lv-font,${FONT.display});font-style:italic;font-weight:340;font-variation-settings:"opsz" 144,"SOFT" 50;line-height:.86;letter-spacing:-.035em;white-space:nowrap;width:max-content;color:var(--fg)}
+.lv-pulse .pl-disc .pl-t{color:var(--bg)}
+.lv-pulse .pl-t .w{display:inline-block}
+.lv-pulse .pl-t.new .w{animation:plIn .9s cubic-bezier(.2,1,.3,1) both;animation-delay:calc(var(--i)*80ms)}
+@keyframes plIn{from{transform:translateY(.4em) skewX(-8deg);opacity:0}to{transform:none;opacity:1}}
+.lv-pulse .pl-by{position:absolute;left:5%;top:78%;font-family:${FONT.grotesk};font-weight:600;font-size:calc(2.1*var(--u));letter-spacing:-.005em;color:var(--fg)}
+.lv-pulse .pl-moon{position:absolute;left:0;top:0;width:calc(3.4*var(--u));height:calc(3.4*var(--u));margin:calc(-1.7*var(--u)) 0 0 calc(-1.7*var(--u));border-radius:50%;background:var(--fg);will-change:transform}
+.lv-preview.lv-pulse .pl-by{display:none}
 `;
 
+interface Ring {
+  t0: number;
+  s: number;
+}
+
 class Pulse extends Base {
-  c: HTMLElement;
-  core: HTMLElement;
-  bars: HTMLElement[] = [];
-  meta: HTMLElement;
+  cv: FitCanvas;
+  disc: HTMLElement;
+  txt: HTMLElement;
+  clone: HTMLElement;
+  by: HTMLElement;
+  moon: HTMLElement;
+  rings: Ring[] = [];
+  breath = 0;
+  ang = 0;
+  fg = '#fff';
   constructor(root: HTMLElement, ctx: StyleContext) {
     super(root, ctx, 'pulse', CSS);
-    this.c = h('div', 'pl-c', this.el);
-    h('div', 'pl-halo', this.c);
-    h('div', 'pl-orb', this.c);
-    this.core = h('div', 'pl-core', this.c);
-    const b = h('div', 'pl-bars', this.el);
-    const n = this.preview ? 24 : 48;
-    for (let i = 0; i < n; i++) this.bars.push(h('div', '', b));
-    this.meta = h('div', 'pl-meta', this.el);
+    this.cv = new FitCanvas(this.el, 'pl-cv', 1.25);
+    this.txt = h('div', 'pl-txt', this.el);
+    this.disc = h('div', 'pl-disc', this.el);
+    this.clone = h('div', 'pl-txt', this.disc);
+    this.moon = h('div', 'pl-moon', this.el);
+    this.by = h('div', 'pl-by', this.el);
+    this.onContext();
   }
-  render(_c: Changed): void {
+
+  protected onContext(): void {
+    this.fg = this.ctx.palette.fg;
+  }
+
+  render(c: Changed): void {
     const m = this.model();
-    if (m.mode === 'lyric') {
-      this.meta.innerHTML = `<div class="pl-line">${m.words.map((w, j) => `<span class="${j <= m.wi ? '' : 'up'}">${esc(w)}</span>`).join(' ')}</div>`;
-    } else {
-      const bpm = Math.round(this.audio.bpm || 0);
-      this.meta.innerHTML = `<div class="pl-title">${esc(m.title)}</div><div class="pl-sub">${esc(m.artist)}${bpm ? ` &nbsp;·&nbsp; ${bpm} bpm` : ''}</div>`;
-    }
+    const title = m.mode === 'title';
+    const text = title ? m.title : m.words[Math.max(0, m.wi)] ?? '';
+    const sig = `${title}|${m.li}|${text}`;
+    if (this.txt.dataset.sig !== sig) {
+      const fresh = !!this.txt.dataset.sig;
+      this.txt.dataset.sig = sig;
+      const ws = title && m.words.length > 2 ? [m.words.slice(0, Math.ceil(m.words.length / 2)).join(' '), m.words.slice(Math.ceil(m.words.length / 2)).join(' ')] : [text];
+      const html = ws.map((l, j) => `<div class="pl-t${fresh ? ' new' : ''}" style="margin-left:${j * 12}%">${l.split(' ').map((w, i) => `<span class="w" style="--i:${i + j * 2}">${esc(w)}</span>`).join(' ')}</div>`).join('');
+      this.txt.innerHTML = html;
+      this.clone.innerHTML = html;
+    } else if (c.word) return;
+    const n = this.txt.children.length;
+    [...this.txt.children].forEach((l, j) => {
+      const s = fitText(l as HTMLElement, { max: title ? 17 : 24, min: 3, box: this.txt, w: 0.9 - j * 0.12, h: 1 / n });
+      (this.clone.children[j] as HTMLElement).style.fontSize = `calc(${s} * var(--t))`;
+    });
+    this.by.textContent = title ? m.artist : '';
   }
+
   protected onBeat(s: number): void {
-    if (this.preview && s < 0.6) return;
-    const r = h('div', 'pl-ring', this.c);
-    const a = r.animate([{ transform: 'scale(1)', opacity: 0.85 }, { transform: `scale(${2.6 + s})`, opacity: 0 }], { duration: 2200 / Math.max(0.3, this.motion), easing: 'cubic-bezier(.2,.6,.3,1)' });
-    a.onfinish = () => r.remove();
+    this.rings.push({ t0: this.t, s: Math.min(1, s) });
+    if (this.rings.length > 7) this.rings.shift();
   }
-  protected onTick(_dt: number, t: number, a: AudioState): void {
-    this.core.style.transform = `rotate(${t * 40}deg)`;
-    const n = this.bars.length;
-    for (let i = 0; i < n; i++) {
-      const k = Math.abs(i - (n - 1) / 2) / (n / 2); // mirrored: lows in the middle
-      const v = a.spectrum[Math.min(31, Math.floor(k * 24))] ?? 0;
-      const env = Math.sin(((i + 0.5) / n) * Math.PI) * 0.5 + 0.5;
-      this.bars[i].style.height = `${8 + v * 92 * env}%`;
+
+  protected onTick(dt: number, t: number, a: AudioState): void {
+    this.breath = approach(this.breath, a.bass * 0.06 + a.pulse * 0.035, 12, dt);
+    const sc = 1 + this.breath;
+    this.disc.style.transform = `scale(${sc.toFixed(4)})`;
+    this.clone.style.transform = `scale(${(1 / sc).toFixed(4)})`;
+    const cv = this.cv;
+    cv.sync();
+    const g = cv.g;
+    const W = cv.w;
+    const H = cv.h;
+    const cx = W * CX;
+    const cy = H * CY;
+    const r = H * R * sc;
+    // moon: one orbit every 8 beats
+    const bps = (a.bpm || 100) / 60;
+    this.ang += dt * bps * ((Math.PI * 2) / 8);
+    const orb = H * R * 1.32;
+    const mx = (cx + Math.cos(this.ang) * orb) / cv.dpr;
+    const my = (cy + Math.sin(this.ang) * orb * 0.92) / cv.dpr;
+    this.moon.style.transform = `translate(${mx.toFixed(1)}px,${my.toFixed(1)}px)`;
+    g.clearRect(0, 0, W, H);
+    g.strokeStyle = this.fg;
+    // orbit path
+    g.globalAlpha = 0.18;
+    g.lineWidth = Math.max(1, H * 0.0018);
+    g.beginPath();
+    g.ellipse(cx, cy, orb, orb * 0.92, 0, 0, Math.PI * 2);
+    g.stroke();
+    // sonar rings
+    this.rings = this.rings.filter((k) => t - k.t0 < 3.2);
+    for (const k of this.rings) {
+      const age = (t - k.t0) / 3.2;
+      const e = 1 - (1 - age) ** 3;
+      g.globalAlpha = (1 - age) ** 1.6 * (0.35 + k.s * 0.4);
+      g.lineWidth = Math.max(1, H * 0.004 * (1 - age * 0.7));
+      g.beginPath();
+      g.arc(cx, cy, r + e * H * 0.75, 0, Math.PI * 2);
+      g.stroke();
     }
+    g.globalAlpha = 1;
   }
 }
 
 export const pulse = def(
-  { id: 'pulse', name: 'Pulse', vibes: ['none', 'chill'], description: "For songs with no words. The album's colors breathe and ripple with the music.", swatch: ['#071319', '#dff7ef', '#2fb6a0'] },
+  { id: 'pulse', name: 'Pulse', vibes: ['none', 'chill'], description: 'For songs with no words: a sun-disc breathes with the bass and sends rings out on every beat, the title set across it.', swatch: ['#0e2f33', '#f3efe2', '#ff6b3d'] },
   Pulse,
 );

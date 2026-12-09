@@ -1,263 +1,253 @@
-import { Base, def, FitCanvas, type Changed } from '../base';
-import { parseHex } from '../color';
-import type { AudioState, StyleContext } from '../types';
-import { esc, FONT, h, noiseUrl } from '../util';
+import { def, FitCanvas, type Changed } from '../base';
+import type { StyleContext } from '../types';
+import { FONT, h, hash, noiseUrl } from '../util';
+import { E, Kinetic, whenFont } from './kit';
 
+/**
+ * Spray: the line goes up on a painted brick wall one word at a time. Each word is sprayed
+ * left to right as a throw-up (fat fill, black outline, hard shadow), then the paint drips.
+ * A new line is rolled over with wall paint first.
+ */
 const BRICK = `url("data:image/svg+xml,${encodeURIComponent(
-  `<svg xmlns='http://www.w3.org/2000/svg' width='120' height='60'><g fill='none' stroke='rgba(0,0,0,.32)' stroke-width='2.5'><rect x='0' y='0' width='60' height='30'/><rect x='60' y='0' width='60' height='30'/><rect x='-30' y='30' width='60' height='30'/><rect x='30' y='30' width='60' height='30'/><rect x='90' y='30' width='60' height='30'/></g></svg>`,
+  `<svg xmlns='http://www.w3.org/2000/svg' width='120' height='60'><g fill='none' stroke='rgba(0,0,0,.28)' stroke-width='3'><path d='M0 1.5H120M0 31.5H120M30 0V30M90 0V30M0 30V60M60 30V60'/></g><g fill='none' stroke='rgba(255,255,255,.08)' stroke-width='1.5'><path d='M0 4H120M0 34H120'/></g></svg>`,
 )}")`;
 
 const CSS = `
-.lv-graffiti{background:color-mix(in oklab,var(--bg) 70%,#46433f 30%)}
-.lv-graffiti .gf-wall{position:absolute;inset:0;background-image:${noiseUrl(0.7, 200, 4, 0.6)},${BRICK},radial-gradient(90% 80% at 40% 35%,rgba(255,255,255,.12),transparent 60%),radial-gradient(120% 100% at 50% 50%,transparent 45%,rgba(0,0,0,.5));background-size:200px 200px,calc(12*var(--u)) calc(6*var(--u)),100% 100%,100% 100%;mix-blend-mode:normal;opacity:.9}
-.lv-graffiti .gf-cv{transition:opacity 1s ease}
-.lv-graffiti .gf-cv.ghost{opacity:0}
-.lv-graffiti .gf-tag{position:absolute;right:4%;bottom:5%;text-align:right;font-family:${FONT.mono};font-weight:700;font-size:calc(1.3*var(--u));letter-spacing:.2em;text-transform:uppercase;color:var(--fg);opacity:.75;padding:.4em .7em;border:calc(.2*var(--u)) dashed color-mix(in oklab,var(--fg) 50%,transparent);transform:rotate(-2deg)}
+.lv-graffiti .gf-wall{position:absolute;inset:0;background-image:${noiseUrl(0.55, 240, 4, 0.22)},${BRICK};background-size:240px 240px,calc(14*var(--u)) calc(7*var(--u));mix-blend-mode:normal}
+.lv-graffiti .gf-by{position:absolute;right:5%;bottom:6%;font-family:${FONT.hand};font-weight:700;font-size:calc(4*var(--t));color:var(--fg);transform:rotate(-4deg)}
 `;
 
-interface Job {
-  pts: Float32Array; // x,y,kind(0 outline 1 fill)
-  done: number;
-}
-interface Drip {
+interface Piece {
+  text: string;
+  sprite: HTMLCanvasElement;
   x: number;
   y: number;
-  len: number;
-  grown: number;
-  w: number;
+  rot: number;
+  at: number;
+  drips: { x: number; y: number; len: number; w: number }[];
 }
 
-function sprite(color: string, size = 32): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const g = c.getContext('2d')!;
-  const [r, gg, b] = parseHex(color).map((v) => Math.round(v * 255));
-  const grd = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  grd.addColorStop(0, `rgba(${r},${gg},${b},1)`);
-  grd.addColorStop(0.55, `rgba(${r},${gg},${b},.95)`);
-  grd.addColorStop(1, `rgba(${r},${gg},${b},0)`);
-  g.fillStyle = grd;
-  g.fillRect(0, 0, size, size);
-  return c;
-}
-
-class Graffiti extends Base {
-  a: FitCanvas;
-  b: FitCanvas;
-  cur: FitCanvas;
-  mask = document.createElement('canvas');
-  jobs: Job[] = [];
-  drips: Drip[] = [];
-  queued = -1;
-  layoutKey = '';
-  words: { text: string; x: number; y: number }[] = [];
-  size = 40;
-  step = 2;
-  tag: HTMLElement;
-  spFill: HTMLCanvasElement;
-  spLine: HTMLCanvasElement;
+class Graffiti extends Kinetic {
+  cv: FitCanvas;
+  by: HTMLElement;
+  pieces: Piece[] = [];
+  old: Piece[] = [];
+  rollAt = -99;
+  layoutWords: { x: number; y: number; text: string }[] = [];
+  size = 80;
+  shownLine = '';
+  shownWord = -2;
   constructor(root: HTMLElement, ctx: StyleContext) {
     super(root, ctx, 'graffiti', CSS);
     h('div', 'gf-wall lv-bgx', this.el);
-    this.a = new FitCanvas(this.el, 'gf-cv', 1.25);
-    this.b = new FitCanvas(this.el, 'gf-cv ghost', 1.25);
-    this.cur = this.a;
-    this.tag = h('div', 'gf-tag', this.el);
-    this.spFill = sprite(ctx.palette.accent);
-    this.spLine = sprite('#120f14');
+    this.cv = new FitCanvas(this.el, '', 1);
+    this.by = h('div', 'gf-by', this.el);
+    whenFont(this.font(100), () => !this.destroyed && this.rebuild());
   }
-  font(size: number) {
-    return `400 ${size}px ${this.ctx.fontFamily ?? FONT.tall}`;
+  font(px: number): string {
+    return `400 ${px}px ${this.ctx.fontFamily ?? FONT.tall}`;
   }
-  layout(ws: string[]) {
-    const { w, h: hh } = this.cur;
-    const g = this.cur.g;
-    const bw = w * 0.84;
-    const bh = hh * 0.62;
-    let size = hh * 0.3 * (this.ctx.look.textScale || 1);
+  layout(ws: string[]): void {
+    this.cv.sync();
+    const W = this.cv.w;
+    const H = this.cv.h;
+    const g = this.cv.g;
+    const ts = this.ctx.look.textScale || 1;
+    let size = H * 0.27 * ts;
     let rows: string[][] = [];
-    for (let k = 0; k < 30; k++) {
+    for (let k = 0; k < 40; k++) {
       g.font = this.font(size);
-      const sp = g.measureText(' ').width;
+      const sp = size * 0.28;
       rows = [[]];
       let lw = 0;
       let ok = true;
-      for (const w0 of ws) {
-        const ww = g.measureText(w0).width;
-        if (ww > bw) ok = false;
-        if (lw > 0 && lw + sp + ww > bw) {
+      for (const w of ws) {
+        const ww = g.measureText(w).width;
+        if (ww > W * 0.86) ok = false;
+        if (lw > 0 && lw + sp + ww > W * 0.86) {
           rows.push([]);
           lw = 0;
         }
-        rows[rows.length - 1].push(w0);
+        rows[rows.length - 1].push(w);
         lw += (lw > 0 ? sp : 0) + ww;
       }
-      if (ok && rows.length * size * 0.98 <= bh) break;
-      size *= 0.92;
+      if (ok && rows.length <= 3 && rows.length * size * 1.1 <= H * 0.78) break;
+      size *= 0.93;
     }
     this.size = size;
-    this.step = Math.max(1.5, size / (this.preview ? 22 : 34));
     g.font = this.font(size);
-    const sp = g.measureText(' ').width;
-    const total = rows.length * size * 0.98;
-    let y = hh * 0.47 - total / 2 + size * 0.86;
-    this.words = [];
-    for (const r of rows) {
+    const sp = size * 0.28;
+    const total = rows.length * size * 1.1;
+    let y = H * 0.48 - total / 2 + size * 0.8;
+    this.layoutWords = [];
+    rows.forEach((r, ri) => {
       const widths = r.map((x) => g.measureText(x).width);
       const rw = widths.reduce((s, x) => s + x, 0) + sp * (r.length - 1);
-      let x = w / 2 - rw / 2;
+      let x = W / 2 - rw / 2 + (ri % 2 ? 1 : -1) * W * 0.02 * (rows.length > 1 ? 1 : 0);
       r.forEach((t, i) => {
-        this.words.push({ text: t, x, y });
+        this.layoutWords.push({ text: t, x, y: y + (hash(i + ri * 7 + ws.length) - 0.5) * size * 0.05 });
         x += widths[i] + sp;
       });
-      y += size * 0.98;
-    }
+      y += size * 1.1;
+    });
   }
-  points(i: number): Float32Array {
-    const wd = this.words[i];
-    const { w, h: hh } = this.cur;
-    if (this.mask.width !== w || this.mask.height !== hh) {
-      this.mask.width = w;
-      this.mask.height = hh;
-    }
-    const g = this.mask.getContext('2d', { willReadFrequently: true })!;
+  /** Draw one throw-up word to its own canvas: shadow, outline, fill, shine. */
+  sprite(text: string, seed: number): { c: HTMLCanvasElement; drips: { x: number; y: number; len: number; w: number }[] } {
     const s = this.size;
+    const p = this.ctx.palette;
+    const g0 = this.cv.g;
+    g0.font = this.font(s);
+    const tw = g0.measureText(text).width;
+    const pad = s * 0.22;
+    const c = document.createElement('canvas');
+    c.width = Math.ceil(tw + pad * 2);
+    c.height = Math.ceil(s * 1.25 + pad * 2);
+    const g = c.getContext('2d', { willReadFrequently: true })!;
+    const bx = pad;
+    const by = pad + s * 0.9;
     g.font = this.font(s);
-    const tw = g.measureText(wd.text).width;
-    const pad = s * 0.12;
-    const x0 = Math.max(0, Math.floor(wd.x - pad));
-    const y0 = Math.max(0, Math.floor(wd.y - s * 0.95 - pad));
-    const x1 = Math.min(w, Math.ceil(wd.x + tw + pad));
-    const y1 = Math.min(hh, Math.ceil(wd.y + s * 0.25 + pad));
-    if (x1 <= x0 || y1 <= y0) return new Float32Array(0);
-    g.clearRect(0, 0, w, hh);
     g.lineJoin = 'round';
-    g.strokeStyle = '#f00';
-    g.lineWidth = s * 0.13;
-    g.strokeText(wd.text, wd.x, wd.y);
-    g.fillStyle = '#0f0';
-    g.fillText(wd.text, wd.x, wd.y);
-    const img = g.getImageData(x0, y0, x1 - x0, y1 - y0).data;
-    const W = x1 - x0;
-    const st = this.step;
-    const out: number[] = [];
-    for (let x = 0; x < W; x += st)
-      for (let y = 0; y < y1 - y0; y += st) {
-        const i4 = ((y | 0) * W + (x | 0)) * 4;
-        if (img[i4 + 3] < 100) continue;
-        const fill = img[i4 + 1] > img[i4] ? 1 : 0;
-        out.push(x0 + x + (Math.random() - 0.5) * st, y0 + y + (Math.random() - 0.5) * st, fill);
-        if (fill && !this.preview) {
-          const below = (((y + st * 2.2) | 0) * W + (x | 0)) * 4;
-          if ((y + st * 2.2 >= y1 - y0 || img[below + 1] < 100) && Math.random() < 0.025) this.drips.push({ x: x0 + x, y: y0 + y, len: s * (0.12 + Math.random() * 0.5), grown: -s * (0.3 + Math.random() * 0.7), w: st * (0.6 + Math.random() * 0.6) });
-        }
+    g.miterLimit = 2;
+    const ink = '#111014';
+    // overspray halo
+    if (!this.preview) {
+      g.shadowColor = p.accent;
+      g.shadowBlur = s * 0.12;
+    }
+    g.lineWidth = s * 0.16;
+    g.strokeStyle = ink;
+    g.strokeText(text, bx + s * 0.06, by + s * 0.06);
+    g.shadowBlur = 0;
+    g.fillStyle = ink;
+    g.fillText(text, bx + s * 0.06, by + s * 0.06);
+    g.strokeText(text, bx, by);
+    // fill split in two tones, like a real fade done with two cans
+    const grd = g.createLinearGradient(0, by - s * 0.75, 0, by);
+    const c2 = p.colors[1] ?? p.accent;
+    grd.addColorStop(0, p.accent);
+    grd.addColorStop(0.52, p.accent);
+    grd.addColorStop(0.56, c2);
+    grd.addColorStop(1, c2);
+    g.fillStyle = grd;
+    g.fillText(text, bx, by);
+    // drips: find fill pixels on the bottom edge
+    const drips: { x: number; y: number; len: number; w: number }[] = [];
+    if (!this.preview) {
+      const row = Math.round(by - s * 0.04);
+      const data = g.getImageData(0, row, c.width, 1).data;
+      const n = 2 + Math.floor(hash(seed * 3.1) * 3);
+      for (let k = 0; k < n; k++) {
+        const x = Math.floor((0.1 + hash(seed + k * 9.3) * 0.8) * c.width);
+        const i4 = x * 4;
+        if (data[i4 + 3] > 200 && data[i4] + data[i4 + 1] + data[i4 + 2] > 90) drips.push({ x, y: row, len: s * (0.15 + hash(seed + k * 4.4) * 0.45), w: s * (0.03 + hash(seed + k) * 0.03) });
       }
-    // outline first (sorted left to right), then fill
-    const tri: [number, number, number][] = [];
-    for (let k = 0; k < out.length; k += 3) tri.push([out[k], out[k + 1], out[k + 2]]);
-    tri.sort((p, q) => p[2] - q[2] || p[0] - q[0]);
-    return Float32Array.from(tri.flat());
+    }
+    return { c, drips };
   }
-  sprayWord(i: number) {
-    if (i < 0 || i >= this.words.length) return;
-    this.jobs.push({ pts: this.points(i), done: 0 });
+  /** Re-lay the current line in place (font loaded or canvas resized), keeping each word's timing. */
+  rebuild(): void {
+    const m = this.model();
+    const ws = this.tx(m.mode === 'title' ? m.title : m.words.join(' ')).split(/\s+/).filter(Boolean);
+    this.layout(ws);
+    this.old = [];
+    this.pieces = this.pieces.map((pc, i) => {
+      const lw = this.layoutWords[i];
+      if (!lw) return pc;
+      const { c: sp, drips } = this.sprite(lw.text, hash(i * 13 + this.shownLine.length) * 100);
+      return { ...pc, sprite: sp, drips, x: lw.x - this.size * 0.22, y: lw.y - this.size * 0.9 - this.size * 0.22 };
+    });
   }
   render(c: Changed): void {
     const m = this.model();
-    this.cur.sync();
-    const key = m.words.join(' ') + '|' + (m.mode === 'lyric' ? m.li : 't');
-    if (key !== this.layoutKey) {
-      // buff the wall: old paint fades on the other canvas
-      if (this.layoutKey) {
-        const old = this.cur;
-        this.cur = old === this.a ? this.b : this.a;
-        old.cv.classList.add('ghost');
-        this.cur.cv.classList.remove('ghost');
-        this.cur.sync();
-        this.cur.g.clearRect(0, 0, this.cur.w, this.cur.h);
+    const title = m.mode === 'title';
+    const ws = this.tx(title ? m.title : m.words.join(' ')).split(/\s+/).filter(Boolean);
+    const lk = title ? `T|${m.title}` : `L|${m.li}`;
+    this.by.textContent = title ? m.artist : '';
+    if (lk !== this.shownLine) {
+      this.shownLine = lk;
+      this.old = this.pieces;
+      this.rollAt = this.clk;
+      this.pieces = [];
+      this.shownWord = -1;
+      this.layout(ws);
+      this.lineAt = this.clk;
+    }
+    const upTo = title ? ws.length - 1 : Math.max(0, m.wi);
+    if (upTo > this.shownWord) {
+      for (let i = this.shownWord + 1; i <= upTo && i < this.layoutWords.length; i++) {
+        const lw = this.layoutWords[i];
+        const seed = hash(i * 13 + lk.length) * 100;
+        const { c: sp, drips } = this.sprite(lw.text, seed);
+        const stagger = title ? i * 0.18 : 0;
+        this.pieces.push({ text: lw.text, sprite: sp, x: lw.x - this.size * 0.22, y: lw.y - this.size * 0.9 - this.size * 0.22, rot: (hash(seed) - 0.5) * 0.07, at: this.clk + stagger, drips });
       }
-      this.layoutKey = key;
-      this.jobs = [];
-      this.drips = [];
-      this.queued = -1;
-      this.layout(m.words.map((w) => this.tx(w)));
+      this.shownWord = upTo;
+      this.mark({ line: c.line, word: true });
     }
-    const upto = m.mode === 'lyric' ? m.wi : m.words.length - 1;
-    while (this.queued < upto) this.sprayWord(++this.queued);
-    this.tag.innerHTML = `${esc(m.title)}${m.artist ? '<br>' + esc(m.artist) : ''}${m.mode === 'title' && m.tag ? '<br>' + esc(m.tag) : ''}`;
   }
-  sizeKey = '';
-  resize(): void {
-    const was = this.cur;
-    was.sync();
-    const sk = `${was.w}x${was.h}`;
-    this.sizeKey = sk;
-    was.g.clearRect(0, 0, was.w, was.h);
-    this.layoutKey = '';
-    const ghost = was === this.a ? this.b : this.a;
-    ghost.sync();
-    ghost.g.clearRect(0, 0, ghost.w, ghost.h);
-    this.render({ line: true, word: true });
-    // paint instantly after a resize
-    for (const j of this.jobs) this.paint(j, j.pts.length / 3);
-  }
-  protected onContext(): void {
-    this.spFill = sprite(this.ctx.palette.accent);
-    this.spLine = sprite('#120f14');
-  }
-  paint(j: Job, n: number) {
-    const g = this.cur.g;
-    const st = this.step;
-    const end = Math.min(j.pts.length / 3, j.done + n);
-    for (let k = j.done; k < end; k++) {
-      const x = j.pts[k * 3];
-      const y = j.pts[k * 3 + 1];
-      const fill = j.pts[k * 3 + 2] > 0.5;
-      const sp = fill ? this.spFill : this.spLine;
-      const r = st * (fill ? 1.05 : 1.1);
-      g.globalAlpha = fill ? 0.85 : 0.75;
-      g.drawImage(sp, x - r, y - r, r * 2, r * 2);
-      if (Math.random() < 0.06) {
-        const a = Math.random() * 6.283;
-        const d = st * (2 + Math.random() * 4);
-        g.globalAlpha = 0.18;
-        g.drawImage(sp, x + Math.cos(a) * d - r * 0.3, y + Math.sin(a) * d - r * 0.3, r * 0.6, r * 0.6);
-      }
-    }
-    g.globalAlpha = 1;
-    j.done = end;
-  }
-  protected onTick(dt: number, _t: number, _a: AudioState): void {
-    if (this.cur.sync()) {
-      this.resize();
-      return;
-    }
-    for (const j of this.jobs) {
-      const total = j.pts.length / 3;
-      if (j.done >= total) continue;
-      this.paint(j, Math.ceil(total * dt * 2.4) + 4);
-      break; // one can at a time
-    }
-    const g = this.cur.g;
-    const [r, gg, b] = parseHex(this.ctx.palette.accent).map((v) => Math.round(v * 255));
-    g.strokeStyle = `rgba(${r},${gg},${b},.85)`;
-    g.lineCap = 'round';
-    for (const d of this.drips) {
-      if (d.grown >= d.len) continue;
-      const before = Math.max(0, d.grown);
-      d.grown += dt * this.size * 0.35 * (1 - d.grown / d.len + 0.15);
-      const after = Math.min(d.len, Math.max(0, d.grown));
-      if (after <= before) continue;
-      g.lineWidth = d.w * (1 - (after / d.len) * 0.4);
+  protected onTick(): void {
+    const cv = this.cv;
+    if (cv.sync()) this.rebuild();
+    const g = cv.g;
+    const W = cv.w;
+    const H = cv.h;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, W, H);
+    const amt = Math.min(1, this.amt);
+    const still = amt < 0.05;
+    // paint roller buffs the old line away
+    const rt = still ? 1 : (this.clk - this.rollAt) / 0.45;
+    if (this.old.length && rt < 1) {
+      const rx = E.inOutCubic(rt) * W * 1.1;
+      g.save();
       g.beginPath();
-      g.moveTo(d.x, d.y + before);
-      g.lineTo(d.x, d.y + after);
-      g.stroke();
+      g.rect(rx, 0, W, H);
+      g.clip();
+      for (const pc of this.old) this.drawPiece(g, pc, 99, 1);
+      g.restore();
+    } else this.old = [];
+    const n = this.pieces.length;
+    for (let i = 0; i < n; i++) {
+      const pc = this.pieces[i];
+      const age = still ? 99 : this.clk - pc.at;
+      if (age <= 0) continue;
+      this.drawPiece(g, pc, age, i === n - 1 ? 1 + this.hit * 0.015 * amt : 1);
     }
+  }
+  drawPiece(g: CanvasRenderingContext2D, pc: Piece, age: number, pulse: number): void {
+    const sp = pc.sprite;
+    const rev = E.outCubic(age / 0.34);
+    const w = sp.width * rev;
+    if (w < 1) return;
+    g.save();
+    g.translate(pc.x + sp.width / 2, pc.y + sp.height / 2);
+    g.rotate(pc.rot);
+    g.scale(pulse, pulse);
+    g.translate(-sp.width / 2, -sp.height / 2);
+    g.drawImage(sp, 0, 0, w, sp.height, 0, 0, w, sp.height);
+    // drips run once the word is up
+    const dt = age - 0.4;
+    if (dt > 0 && pc.drips.length) {
+      g.fillStyle = this.ctx.palette.colors[1] ?? this.ctx.palette.accent;
+      g.strokeStyle = g.fillStyle;
+      g.lineCap = 'round';
+      for (const d of pc.drips) {
+        const L = d.len * E.outCubic(dt / 2.2);
+        g.lineWidth = d.w;
+        g.beginPath();
+        g.moveTo(d.x, d.y);
+        g.lineTo(d.x, d.y + L);
+        g.stroke();
+        g.beginPath();
+        g.arc(d.x, d.y + L, d.w * 0.75, 0, 6.2832);
+        g.fill();
+      }
+    }
+    g.restore();
   }
 }
 
 export const graffiti = def(
-  { id: 'graffiti', name: 'Graffiti', vibes: ['hype'], description: 'Each word is spray-painted onto a brick wall as it is sung, drips and all.', swatch: ['#3a3633', '#f7f2ea', '#ff3fa4'] },
+  { id: 'graffiti', name: 'Spray', vibes: ['hype'], description: 'The line goes up on a brick wall word by word as sprayed throw-ups that drip; each new line is rolled over first.', swatch: ['#2b6f6a', '#fff6e8', '#ffd23f'] },
   Graffiti,
 );

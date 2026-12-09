@@ -1,156 +1,141 @@
-import { Base, def, type Changed } from '../base';
-import type { AudioState, StyleContext } from '../types';
-import { esc, FONT, h, hash } from '../util';
+import { def, type Changed } from '../base';
+import { contrast } from '../color';
+import type { StyleContext } from '../types';
+import { FONT, h, hash } from '../util';
+import { E, Kinetic } from './kit';
 
+/**
+ * Tower: every word is a heavy slab of flat color that drops from above and lands on the pile
+ * with a squash. The camera climbs with the tower so the newest slab is always huge.
+ */
 const CSS = `
-.lv-stack{background:var(--bg)}
-.lv-stack .sk-floor{position:absolute;left:0;right:0;bottom:0;height:9%;background:color-mix(in oklab,var(--bg) 80%,var(--fg) 20%);box-shadow:0 calc(-.4*var(--u)) 0 var(--ac)}
-.lv-stack .sk-grid{position:absolute;inset:0;background-image:linear-gradient(color-mix(in oklab,var(--fg) 7%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in oklab,var(--fg) 7%,transparent) 1px,transparent 1px);background-size:calc(5*var(--u)) calc(5*var(--u))}
-.lv-stack .sk-b{position:absolute;left:0;top:0;white-space:nowrap;font-family:var(--lv-font,${FONT.heavy});line-height:1;letter-spacing:-.02em;padding:.12em .3em .1em;border-radius:.08em;will-change:transform;transform-origin:50% 100%;box-shadow:0 calc(.5*var(--u)) 0 rgba(0,0,0,.25)}
-.lv-stack .sk-b.k0{background:var(--fg);color:var(--bg)}
-.lv-stack .sk-b.k1{background:var(--ac);color:var(--bg)}
-.lv-stack .sk-b.k2{background:transparent;color:var(--fg);box-shadow:inset 0 0 0 calc(.35*var(--u)) var(--fg)}
-.lv-stack .sk-meta{position:absolute;left:4%;top:5%;font-family:${FONT.mono};font-size:calc(1.2*var(--u));letter-spacing:.22em;text-transform:uppercase;color:var(--fg);opacity:.7}
-.lv-stack .sk-meta b{display:block;font-family:${FONT.heavy};font-weight:400;font-size:2.4em;letter-spacing:-.01em;text-transform:none;opacity:1;margin-top:.2em}
+.lv-stack .st-tower{position:absolute;left:50%;bottom:0;width:0;height:0;will-change:transform}
+.lv-stack .st-slab{position:absolute;bottom:0;left:0;font-family:var(--lv-font,${FONT.heavy});text-transform:uppercase;line-height:1;white-space:nowrap;padding:.14em .3em;letter-spacing:-.01em;transform-origin:50% 100%;will-change:transform}
+.lv-stack .st-by{position:absolute;left:0;right:0;top:7%;text-align:center;font-family:${FONT.grotesk};font-weight:700;font-size:calc(2.4*var(--t));color:var(--fg)}
 `;
 
-interface Block {
+interface Slab {
   el: HTMLElement;
-  x: number;
   y: number;
-  vy: number;
-  vx: number;
-  rot: number;
-  vr: number;
+  hgt: number;
   w: number;
-  h: number;
-  rest: number; // target bottom y
-  angle: number;
-  falling: boolean; // collapse mode
-  landed: boolean;
+  x: number;
+  r: number;
+  at: number;
 }
 
-class Stack extends Base {
-  world: HTMLElement;
-  blocks: Block[] = [];
-  meta: HTMLElement;
-  count = 0;
-  squash = 0;
+const SCREEN_H = 56.25;
+
+class Stack extends Kinetic {
+  tower: HTMLElement;
+  by: HTMLElement;
+  slabs: Slab[] = [];
+  top = 0;
+  cam = 0;
+  shown = '';
+  n = 0;
+  titleH = 0;
   constructor(root: HTMLElement, ctx: StyleContext) {
     super(root, ctx, 'stack', CSS);
-    h('div', 'sk-grid lv-bgx', this.el);
-    h('div', 'sk-floor', this.el);
-    this.world = h('div', '', this.el);
-    this.world.style.cssText = 'position:absolute;inset:0';
-    this.meta = h('div', 'sk-meta', this.el);
+    this.tower = h('div', 'st-tower', this.el);
+    this.by = h('div', 'st-by', this.el);
   }
-  dims() {
+  colors(): [string, string][] {
+    const p = this.ctx.palette;
+    const fills = [p.accent, p.colors[1] ?? p.accent, p.fg, p.colors[2] ?? p.accent];
+    return fills.map((f) => [f, contrast(p.bg, f) >= contrast(p.fg, f) ? p.bg : p.fg]);
+  }
+  add(text: string, big: number): void {
+    const ts = this.ctx.look.textScale || 1;
+    const el = h('div', 'st-slab', this.tower, text);
+    const [bgc, tc] = this.colors()[this.n % 4];
+    el.style.background = bgc;
+    el.style.color = tc;
+    // measure the real slab once (one layout per word), then fit it to the screen width
     const W = this.el.clientWidth || 1;
     const H = this.el.clientHeight || 1;
-    return { W, H, floor: H * 0.91, u: Math.min(W, H * 1.7778) / 100 };
-  }
-  collapse() {
-    const { W } = this.dims();
-    for (const b of this.blocks) {
-      if (b.falling) continue;
-      b.falling = true;
-      b.vx = (b.x + b.w / 2 < W / 2 ? -1 : 1) * W * (0.3 + Math.random() * 0.5);
-      b.vy = -W * (0.1 + Math.random() * 0.25);
-      b.vr = (Math.random() - 0.5) * 6;
+    const u = Math.min(W / 100, H / SCREEN_H);
+    let size = big * ts;
+    el.style.fontSize = `calc(${size.toFixed(3)}*var(--u))`;
+    const wpx = el.offsetWidth;
+    const maxW = (W / u) * 0.9;
+    // the fallback face measures narrow until the slab face loads: leave room for it
+    const fam = getComputedStyle(el).fontFamily;
+    let w = (wpx / u) * (document.fonts?.check?.(`900 100px ${fam}`) === false ? 1.15 : 1);
+    if (w > maxW) {
+      size *= maxW / w;
+      el.style.fontSize = `calc(${size.toFixed(3)}*var(--u))`;
+      w = maxW;
     }
-  }
-  addWord(text: string, n: number) {
-    const { W, H, floor, u } = this.dims();
-    const standing = this.blocks.filter((b) => !b.falling);
-    const avail = floor - H * 0.16;
-    const slots = Math.max(4, Math.min(9, n));
-    const bh = Math.min(u * 11 * (this.ctx.look.textScale || 1), avail / slots);
-    const el = h('div', `sk-b k${this.count % 3}`, this.world);
-    el.innerHTML = esc(text);
-    el.style.fontSize = `${(bh / 1.22).toFixed(1)}px`;
-    let w = el.offsetWidth;
-    if (w > W * 0.8) {
-      el.style.fontSize = `${((bh / 1.22) * (W * 0.8)) / w}px`;
-      w = el.offsetWidth;
-    }
-    const hh = el.offsetHeight;
-    const top = standing.length ? Math.min(...standing.map((b) => b.rest - b.h)) : floor;
-    const rest = Math.max(hh + H * 0.12, top);
-    const seed = this.count * 1.37;
-    const x = Math.min(W * 0.97 - w, Math.max(W * 0.03, W / 2 - w / 2 + (hash(seed) - 0.5) * W * 0.12));
-    this.blocks.push({ el, x, y: -hh - H * 0.1, vy: 0, vx: 0, rot: (hash(seed + 3) - 0.5) * 20, vr: 0, w, h: hh, rest, angle: (hash(seed + 5) - 0.5) * 7, falling: false, landed: false });
-    this.count++;
+    const hgt = size * 1.28;
+    const seed = this.n * 3.3;
+    const x = (hash(seed) - 0.5) * Math.max(0, maxW - w) * 0.9;
+    const r = (hash(seed + 1) - 0.5) * 4 * Math.min(1, (maxW - w) / 10 + 0.3);
+    el.style.bottom = `calc(${this.top.toFixed(3)}*var(--u))`;
+    el.style.left = `calc(${(x - w / 2).toFixed(3)}*var(--u))`;
+    this.slabs.push({ el, y: this.top, hgt, w, x, r, at: this.clk });
+    this.top += hgt * 0.985;
+    this.n++;
+    // drop slabs far below the camera
+    while (this.slabs.length > 4 && this.slabs[0].y + this.slabs[0].hgt < this.top - SCREEN_H * 1.6) this.slabs.shift()!.el.remove();
   }
   render(c: Changed): void {
     const m = this.model();
-    if (c.line) {
-      this.collapse();
+    const title = m.mode === 'title';
+    const key = title ? `T|${m.title}` : `${m.li}|${m.wi}`;
+    this.by.textContent = title ? m.artist : '';
+    if (key === this.shown || (title && !this.frame.title && !this.frame.hasLyrics && !this.frame.lines.length)) return;
+    this.shown = key;
+    if (title) {
+      // added last word first so the finished tower reads top to bottom
+      const tw = m.title.split(/\s+/).filter(Boolean).reverse();
+      const before = this.top;
+      for (const w of tw) this.add(w, 11);
+      this.titleH = this.top - before;
+    } else {
+      this.titleH = 0;
+      const w = m.words[Math.max(0, m.wi)];
+      if (w) this.add(w, 13);
     }
-    if (c.word || c.line) {
-      const standing = this.blocks.filter((b) => !b.falling).length;
-      const want = m.mode === 'lyric' ? m.wi + 1 : Math.min(m.words.length, Math.max(0, m.wi) + 1);
-      if (m.mode === 'title' && standing >= m.words.length) {
-        this.collapse();
-      }
-      const st2 = this.blocks.filter((b) => !b.falling).length;
-      for (let i = st2; i < want; i++) this.addWord(m.words[i] ?? '', m.words.length);
-    }
-    this.meta.innerHTML = `${esc(m.mode === 'lyric' ? m.artist : m.tag || 'Now playing')}<b>${esc(m.title)}</b>`;
-  }
-  resize(): void {
-    // rebuild the tower at the new size
-    for (const b of this.blocks) b.el.remove();
-    this.blocks = [];
-    this.render({ line: false, word: true });
-    for (const b of this.blocks) {
-      b.y = b.rest - b.h;
-      b.landed = true;
-    }
+    this.mark({ line: c.line, word: true });
   }
   protected onBeat(s: number): void {
-    this.squash = Math.max(this.squash, s);
+    void s;
   }
-  protected onTick(dt: number, _t: number, a: AudioState): void {
-    const { W, H } = this.dims();
-    const g = H * 5.5;
-    this.squash *= Math.exp(-dt * 8);
-    const keep: Block[] = [];
-    for (const b of this.blocks) {
-      if (b.falling) {
-        b.vy += g * dt;
-        b.x += b.vx * dt;
-        b.y += b.vy * dt;
-        b.rot += b.vr * dt * 60;
-        if (b.y > H * 1.4 || b.x < -W || b.x > W * 2) {
-          b.el.remove();
-          continue;
-        }
-      } else {
-        const tgt = b.rest - b.h;
-        if (!b.landed || b.y < tgt - 0.5 || Math.abs(b.vy) > 1) {
-          b.vy += g * dt;
-          b.y += b.vy * dt;
-          if (b.y >= tgt) {
-            b.y = tgt;
-            if (Math.abs(b.vy) > H * 0.25) b.vy = -b.vy * 0.32;
-            else {
-              b.vy = 0;
-              b.landed = true;
-            }
-          }
-        }
-        b.rot += (b.angle - b.rot) * (1 - Math.exp(-dt * (b.landed ? 10 : 2)));
+  protected onTick(dt: number): void {
+    const amt = Math.min(1, this.amt);
+    const target = this.titleH ? this.top - (SCREEN_H + this.titleH) / 2 : Math.max(0, this.top - SCREEN_H * 0.66);
+    this.cam += (target - this.cam) * (1 - Math.exp(-dt * (amt < 0.05 ? 100 : 5)));
+    this.tower.style.transform = `translateY(calc(${this.cam.toFixed(3)}*var(--u)))`;
+    const n = this.slabs.length;
+    for (let i = 0; i < n; i++) {
+      const s = this.slabs[i];
+      const age = amt < 0.05 ? 99 : this.clk - s.at;
+      const fall = 0.3;
+      let dy = 0;
+      let sx = 1;
+      let sy = 1;
+      if (age < fall) dy = (1 - E.inQuad(age / fall)) * SCREEN_H * 1.1;
+      else {
+        const t2 = age - fall;
+        const sq = Math.exp(-t2 * 9) * Math.cos(t2 * 26) * 0.14 * amt;
+        sy = 1 - sq;
+        sx = 1 + sq * 0.6;
       }
-      keep.push(b);
-      // squash the tower on the beat, from the floor up
-      const sq = b.falling ? 1 : 1 - this.squash * 0.06 - a.bass * 0.01;
-      b.el.style.transform = `translate(${b.x.toFixed(1)}px,${b.y.toFixed(1)}px) rotate(${b.rot.toFixed(2)}deg) scale(${(2 - sq).toFixed(3)},${sq.toFixed(3)})`;
+      // landing shoves the slab beneath
+      const nxt = this.slabs[i + 1];
+      if (nxt) {
+        const t3 = this.clk - nxt.at - fall;
+        if (t3 > 0 && t3 < 0.6) sy *= 1 - Math.exp(-t3 * 10) * Math.sin(t3 * 30) * 0.03 * amt;
+      }
+      const top = i === n - 1;
+      const pul = top ? 1 + this.hit * 0.025 * amt : 1;
+      s.el.style.transform = `translateY(calc(${(-dy).toFixed(3)}*var(--u))) rotate(${s.r.toFixed(2)}deg) scale(${(sx * pul).toFixed(4)},${(sy * pul).toFixed(4)})`;
     }
-    this.blocks = keep;
   }
 }
 
 export const stack = def(
-  { id: 'stack', name: 'Stack', vibes: ['hype'], description: 'Words drop from the sky and pile into a wobbly tower that topples when the line ends.', swatch: ['#ffe8d1', '#1d1a2e', '#ff4f2b'] },
+  { id: 'stack', name: 'Tower', vibes: ['hype'], description: 'Every word is a heavy slab that drops onto a growing tower; the camera climbs with it.', swatch: ['#f1ece1', '#141414', '#ff3d2e'] },
   Stack,
 );

@@ -18,9 +18,9 @@
         <item name="android:navigationBarColor">@color/lv_bg</item>
     </style>
 
-    <!-- Launch screen: deep purple with the Lyricverse mark (Android 12+ uses the splash API attributes). -->
+    <!-- Launch screen: navy with the Lyricverse mark (Android 12+ uses the splash API attributes). -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-        <item name="android:background">@drawable/splash</item>
+        <item name="android:background">@drawable/splash_bg</item>
         <item name="windowSplashScreenBackground">@color/lv_bg</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/splash_icon</item>
         <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>

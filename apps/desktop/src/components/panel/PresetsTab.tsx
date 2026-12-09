@@ -9,7 +9,7 @@ export function PresetsTab() {
   const [name, setName] = useState('');
   const [confirm, setConfirm] = useState<string | null>(null);
   const styleName = (id: string) => engine.styles.find((s) => s.id === id)?.name ?? id;
-  const swatch = (id: string) => engine.styles.find((s) => s.id === id)?.swatch ?? ['#150c2c', '#f3efff', '#d4f04c'];
+  const swatch = (id: string) => engine.styles.find((s) => s.id === id)?.swatch ?? ['#0f1a2b', '#f4f1ec', '#ff5a4e'];
 
   const save = () => {
     const p = engine.savePreset(name);
@@ -32,7 +32,7 @@ export function PresetsTab() {
             onChange={(e) => setName(e.currentTarget.value)}
             placeholder="Name it, e.g. Friday night"
             maxLength={40}
-            className="min-w-0 flex-1 rounded-2xl border border-white/10 bg-black/30 px-4 py-2.5 text-[14px] text-ink placeholder:text-muted/70 focus:border-lime focus:outline-none"
+            className="min-w-0 flex-1 rounded-2xl border border-white/10 bg-black/30 px-4 py-2.5 text-[14px] text-ink placeholder:text-muted/70 focus:border-accent focus:outline-none"
           />
           <Button onClick={save}>
             <Icon name="plus" size={16} stroke={2.4} /> Save
@@ -58,7 +58,7 @@ export function PresetsTab() {
                     {p.name}
                   </span>
                   <span className="absolute bottom-2.5 left-3.5 rounded-full bg-black/40 px-2 py-0.5 text-[11px] font-semibold text-white/90 backdrop-blur">{styleName(p.styleId)}</span>
-                  <span className="absolute right-3 bottom-2.5 rounded-full bg-lime px-2.5 py-0.5 text-[11px] font-extrabold text-night opacity-0 transition group-hover:opacity-100">Apply</span>
+                  <span className="absolute right-3 bottom-2.5 rounded-full bg-accent px-2.5 py-0.5 text-[11px] font-extrabold text-navy opacity-0 transition group-hover:opacity-100">Apply</span>
                 </button>
                 <div className="flex items-center justify-between px-3 py-2">
                   <div className="flex gap-1">
@@ -78,7 +78,7 @@ export function PresetsTab() {
                       Delete?
                     </Button>
                   ) : (
-                    <button aria-label={`Delete ${p.name}`} onClick={() => setConfirm(p.id)} className="rounded-lg p-1.5 text-muted transition hover:bg-white/5 hover:text-[#ff8da0]">
+                    <button aria-label={`Delete ${p.name}`} onClick={() => setConfirm(p.id)} className="rounded-lg p-1.5 text-muted transition hover:bg-white/5 hover:text-danger">
                       <Icon name="trash" size={15} />
                     </button>
                   )}

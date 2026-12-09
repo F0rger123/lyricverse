@@ -65,7 +65,7 @@ export function GlowTab() {
                 <button
                   aria-label={`Remove color ${i + 1}`}
                   onClick={() => set({ customColors: glow.customColors.filter((_, j) => j !== i) })}
-                  className="absolute -top-1 -right-1 grid h-5 w-5 place-items-center rounded-full bg-night text-muted ring-1 ring-white/20 hover:text-ink"
+                  className="absolute -top-1 -right-1 grid h-5 w-5 place-items-center rounded-full bg-navy text-muted ring-1 ring-white/20 hover:text-ink"
                 >
                   <Icon name="close" size={11} stroke={2.6} />
                 </button>
@@ -101,7 +101,7 @@ function GlowPreview({ colors }: { colors: string[] }) {
     })
     .join(',');
   return (
-    <div ref={ref} className="rise relative grid h-[210px] place-items-center overflow-hidden rounded-[26px] border border-white/8 bg-[radial-gradient(120%_100%_at_50%_0%,#2a1a55,#0b0618_70%)]">
+    <div ref={ref} className="rise relative grid h-[210px] place-items-center overflow-hidden rounded-[26px] border border-white/8 bg-navy">
       <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/60 to-transparent" />
       <div
         className="relative h-[118px] w-[210px] rounded-md bg-black ring-1 ring-white/10"

@@ -1,16 +1,19 @@
 @import "tailwindcss";
 
 @theme {
-  --color-night: #150c2c;
-  --color-night-2: #1e1240;
-  --color-card: #24164a;
-  --color-card-2: #2f1f5e;
-  --color-lime: #d4f04c;
-  --color-grape: #5a1fd1;
-  --color-ink: #f3efff;
-  --color-muted: #a497c9;
-  --color-pink: #ff4fa3;
-  --color-live: #5dff9a;
+  /* App chrome palette: "Navy and coral". The one place UI colors live (lyric styles keep their own). */
+  --color-navy: #0f1a2b; /* app background */
+  --color-panel: #18263b; /* panels, cards */
+  --color-raised: #213350; /* raised / hover */
+  --color-line: rgba(244, 241, 236, 0.1); /* hairlines */
+  --color-ink: #f4f1ec; /* text (paper) */
+  --color-muted: #a9b4c6; /* secondary text, 7.4:1 on panel */
+  --color-accent: #ff5a4e; /* coral: primary buttons, active toggles, filled tracks, like */
+  --color-on-accent: #0f1a2b; /* text on coral, 5.7:1 */
+  --color-sky: #8ec5ff; /* secondary highlights, focus rings, links */
+  --color-good: #6fd3a8;
+  --color-warn: #f2c14e;
+  --color-danger: #ff9a8f;
   --font-display: "Fraunces Variable", "Fraunces", Georgia, serif;
   --font-ui: "Bricolage Grotesque Variable", "Bricolage Grotesque", system-ui, sans-serif;
   --font-mono: "Space Mono", ui-monospace, monospace;
@@ -22,6 +25,7 @@
   --win-opacity: 1;
   --pulse: 0;
   color-scheme: dark;
+  accent-color: var(--color-accent);
 }
 
 html,
@@ -58,7 +62,7 @@ button {
 button:focus-visible,
 input:focus-visible,
 [role="tab"]:focus-visible {
-  outline: 2px solid var(--color-lime);
+  outline: 2px solid var(--color-sky);
   outline-offset: 2px;
 }
 
@@ -73,7 +77,7 @@ input:focus-visible,
   position: absolute;
   inset: 0;
   pointer-events: none;
-  opacity: 0.09;
+  opacity: 0.035;
   mix-blend-mode: overlay;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
@@ -81,7 +85,7 @@ input:focus-visible,
 /* Scrollbars inside the panel */
 .thin-scroll {
   scrollbar-width: thin;
-  scrollbar-color: rgba(164, 151, 201, 0.35) transparent;
+  scrollbar-color: rgba(169, 180, 198, 0.35) transparent;
 }
 
 /* Range slider */
@@ -96,10 +100,10 @@ input:focus-visible,
 .lv-range::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 99px;
-  background: linear-gradient(90deg, var(--track-fill, #d4f04c) 0 var(--fill), rgba(236, 228, 255, 0.12) var(--fill) 100%);
+  background: linear-gradient(90deg, var(--track-fill, var(--color-accent)) 0 var(--fill), rgba(244, 241, 236, 0.14) var(--fill) 100%);
 }
 .lv-range.balance::-webkit-slider-runnable-track {
-  background: linear-gradient(90deg, #ff9a3c, #f3efff 50%, #4cc3ff);
+  background: linear-gradient(90deg, #ff9a3c, #f4f1ec 50%, #8ec5ff);
 }
 .lv-range::-webkit-slider-thumb {
   -webkit-appearance: none;
@@ -107,9 +111,9 @@ input:focus-visible,
   height: 20px;
   margin-top: -7px;
   border-radius: 50%;
-  background: #f3efff;
-  border: 4px solid #150c2c;
-  box-shadow: 0 0 0 1.5px var(--track-fill, #d4f04c), 0 4px 14px rgba(0, 0, 0, 0.5);
+  background: var(--color-ink);
+  border: 4px solid var(--color-panel);
+  box-shadow: 0 0 0 1.5px var(--track-fill, var(--color-accent)), 0 2px 8px rgba(0, 0, 0, 0.35);
   transition: transform 0.15s var(--ease-spring);
 }
 .lv-range:active::-webkit-slider-thumb {
@@ -118,19 +122,19 @@ input:focus-visible,
 .lv-range::-moz-range-track {
   height: 6px;
   border-radius: 99px;
-  background: rgba(236, 228, 255, 0.12);
+  background: rgba(244, 241, 236, 0.14);
 }
 .lv-range::-moz-range-progress {
   height: 6px;
   border-radius: 99px;
-  background: var(--track-fill, #d4f04c);
+  background: var(--track-fill, var(--color-accent));
 }
 .lv-range::-moz-range-thumb {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #f3efff;
-  border: 4px solid #150c2c;
+  background: var(--color-ink);
+  border: 4px solid var(--color-panel);
 }
 
 /* Color input as a round swatch */
@@ -149,7 +153,7 @@ input:focus-visible,
   padding: 0;
 }
 .lv-color::-webkit-color-swatch {
-  border: 2px solid rgba(243, 239, 255, 0.25);
+  border: 2px solid rgba(244, 241, 236, 0.25);
   border-radius: 50%;
 }
 
@@ -208,6 +212,17 @@ input:focus-visible,
   }
   8% {
     opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lv-wash {
+  0% {
+    opacity: 0;
+  }
+  35% {
+    opacity: 1;
   }
   100% {
     opacity: 0;

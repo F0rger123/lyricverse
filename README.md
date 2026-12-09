@@ -1,13 +1,13 @@
-﻿<p align="center"><img src="docs/banner.svg" alt="Lyricverse" width="100%"></p>
+<p align="center"><img src="docs/banner.svg" alt="Lyricverse" width="100%"></p>
 
 <p align="center">
-<a href="https://github.com/F0rger123/lyricverse/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/F0rger123/lyricverse?style=for-the-badge&color=d4f04c&labelColor=150c2c"></a>
-<img alt="Windows" src="https://img.shields.io/badge/PC-Windows-5a1fd1?style=for-the-badge&labelColor=150c2c">
-<img alt="Android" src="https://img.shields.io/badge/phone-Android-ff4fa3?style=for-the-badge&labelColor=150c2c">
-<img alt="Styles" src="https://img.shields.io/badge/styles-38-d4f04c?style=for-the-badge&labelColor=150c2c">
+<a href="https://github.com/F0rger123/lyricverse/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/F0rger123/lyricverse?style=for-the-badge&color=FF5A4E&labelColor=0F1A2B"></a>
+<img alt="Windows" src="https://img.shields.io/badge/PC-Windows-8EC5FF?style=for-the-badge&labelColor=0F1A2B">
+<img alt="Android" src="https://img.shields.io/badge/phone-Android-F4F1EC?style=for-the-badge&labelColor=0F1A2B">
+<img alt="Styles" src="https://img.shields.io/badge/styles-38-FF5A4E?style=for-the-badge&labelColor=0F1A2B">
 </p>
 
-> **AI agents: start here.** Paste this repo link into Claude or ChatGPT and ask it to walk you through. Guide: [AGENTS.md](https://raw.githubusercontent.com/F0rger123/lyricverse/main/AGENTS.md) Â· Summary: [llms.txt](https://raw.githubusercontent.com/F0rger123/lyricverse/main/llms.txt) Â· Design: [docs/design.md](https://raw.githubusercontent.com/F0rger123/lyricverse/main/docs/design.md)
+> **AI agents: start here.** Paste this repo link into Claude or ChatGPT and ask it to walk you through. Guide: [AGENTS.md](https://raw.githubusercontent.com/F0rger123/lyricverse/main/AGENTS.md) · Summary: [llms.txt](https://raw.githubusercontent.com/F0rger123/lyricverse/main/llms.txt) · Design: [docs/design.md](https://raw.githubusercontent.com/F0rger123/lyricverse/main/docs/design.md)
 
 ## What it does
 
@@ -22,16 +22,17 @@ Both update themselves after you install them once.
 
 | On the PC | |
 | --- | --- |
-| ![Lyrics playing on the PC](docs/screenshots/pc-playing.png) | ![Picking a style in settings](docs/screenshots/pc-settings-styles.png) |
-| ![Waiting for a song](docs/screenshots/pc-idle.png) | ![Opening intro](docs/screenshots/intro.png) |
+| ![Lyrics playing with controls](docs/screenshots/pc-playing.png) | ![Spotify library](docs/screenshots/pc-library.png) |
+| ![Spotify settings](docs/screenshots/pc-settings-styles.png) | ![Opening intro](docs/screenshots/intro.png) |
 
 | On the phone | | | |
 | --- | --- | --- | --- |
-| ![Remote with volume dial](docs/screenshots/phone-remote.png) | ![Styles](docs/screenshots/phone-styles.png) | ![Look and glow](docs/screenshots/phone-look.png) | ![Pairing](docs/screenshots/phone-pair.png) |
+| ![Remote with volume dial](docs/screenshots/phone-remote.png) | ![Library](docs/screenshots/phone-styles.png) | ![Look and glow](docs/screenshots/phone-look.png) | ![Scan to pair](docs/screenshots/phone-scan.png) |
 
 ### All 38 styles
 
-![Style gallery](docs/screenshots/styles-gallery.png)
+![Styles, part 1](docs/screenshots/styles-1.png)
+![Styles, part 2](docs/screenshots/styles-2.png)
 
 Screenshots use made-up preview text. The real app only ever shows a song's real lyrics.
 
@@ -39,41 +40,42 @@ Screenshots use made-up preview text. The real app only ever shows a song's real
 
 ```mermaid
 flowchart LR
-  A["ðŸŽµ You play a song<br/>on your PC"] --> B["Lyricverse sees the<br/>song and its cover"]
+  A["🎵 You play a song<br/>on your PC"] --> B["Lyricverse sees the<br/>song and its cover"]
   B --> C["Finds the timed lyrics"]
   B --> D["Listens to your PC's sound<br/>to feel the beat"]
   C --> E["Words move on your<br/>second monitor"]
   D --> E
-  F["ðŸ“± Your phone"] -- "home Wi-Fi only" --> E
-  style A fill:#d4f04c,color:#150c2c,stroke:#150c2c
-  style E fill:#5a1fd1,color:#f3efff,stroke:#d4f04c
-  style F fill:#ff4fa3,color:#150c2c,stroke:#150c2c
-  style B fill:#24164a,color:#f3efff,stroke:#a497c9
-  style C fill:#24164a,color:#f3efff,stroke:#a497c9
-  style D fill:#24164a,color:#f3efff,stroke:#a497c9
+  F["📱 Your phone"] -- "home Wi-Fi only" --> E
+  style A fill:#FF5A4E,color:#0F1A2B,stroke:#0F1A2B
+  style E fill:#18263B,color:#F4F1EC,stroke:#FF5A4E
+  style F fill:#8EC5FF,color:#0F1A2B,stroke:#0F1A2B
+  style B fill:#18263B,color:#F4F1EC,stroke:#A9B4C6
+  style C fill:#18263B,color:#F4F1EC,stroke:#A9B4C6
+  style D fill:#18263B,color:#F4F1EC,stroke:#A9B4C6
 ```
 
 ```mermaid
 flowchart LR
   P["A change is made"] --> Q["GitHub builds the<br/>phone app and PC app"]
   Q --> R["New version is published"]
-  R --> S["ðŸ“± Phone picks it up<br/>next time it opens"]
-  R --> T["ðŸ’» PC offers a<br/>one-click update"]
-  style P fill:#d4f04c,color:#150c2c,stroke:#150c2c
-  style R fill:#5a1fd1,color:#f3efff,stroke:#d4f04c
-  style Q fill:#24164a,color:#f3efff,stroke:#a497c9
-  style S fill:#ff4fa3,color:#150c2c,stroke:#150c2c
-  style T fill:#ff4fa3,color:#150c2c,stroke:#150c2c
+  R --> S["📱 Phone picks it up<br/>next time it opens"]
+  R --> T["💻 PC offers a<br/>one-click update"]
+  style P fill:#FF5A4E,color:#0F1A2B,stroke:#0F1A2B
+  style R fill:#18263B,color:#F4F1EC,stroke:#FF5A4E
+  style Q fill:#18263B,color:#F4F1EC,stroke:#A9B4C6
+  style S fill:#8EC5FF,color:#0F1A2B,stroke:#0F1A2B
+  style T fill:#8EC5FF,color:#0F1A2B,stroke:#0F1A2B
 ```
 
 ## Set it up
 
 1. Install the PC app from the latest release and open it. If Windows asks about the firewall, allow it on **private networks** so your phone can reach it.
 2. Install `lyricverse.apk` on your phone (Android asks to allow installs from your browser once).
-3. On the PC press **P** (or Settings â†’ Phone). Scan the QR code with your phone camera, or type the PIN in the app.
-4. Play music. Drag the window to your second monitor or pick it in Settings â†’ Window.
+3. On the PC press **P** (or Settings → Phone). In the phone app tap **Scan the code** and point it at the QR code, or type the PIN.
+4. Optional: Settings → Spotify → **Connect Spotify** to browse and play your library from the PC or the phone.
+5. Play music. Drag the window to your second monitor or pick it in Settings → Window.
 
-Keys on the PC: **S** settings Â· **P** pair phone Â· **â† â†’** change style Â· **F** full screen Â· **Space** play/pause.
+Keys on the PC: **S** settings · **P** pair phone · **L** library · **← →** change style · **Ctrl+← →** change song · **[ ]** lyric timing · **F** full screen · **Space** play/pause.
 
 ## Privacy
 

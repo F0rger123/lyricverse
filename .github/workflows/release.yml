@@ -66,13 +66,18 @@ jobs:
           mkdir -p release-out
           (cd apps/remote/dist && zip -qr ../../../release-out/remote-web.zip .)
           MIN_NATIVE=$(cat apps/remote/MIN_NATIVE | tr -d '[:space:]')
+          # Never ask for a newer app shell than the one this run builds (else phones would loop on "update").
+          if [ "$(printf '%s\n%s\n' "$MIN_NATIVE" "$VERSION" | sort -V | tail -n1)" != "$VERSION" ]; then
+            echo "::warning::MIN_NATIVE $MIN_NATIVE is newer than this build ($VERSION); using $VERSION"
+            MIN_NATIVE="$VERSION"
+          fi
           cat > release-out/remote-version.json <<EOF
           {
             "version": "$VERSION",
             "bundleUrl": "https://github.com/$REPO/releases/download/$TAG/remote-web.zip",
             "nativeVersion": "$VERSION",
             "minNative": "$MIN_NATIVE",
-            "apkUrl": "https://github.com/$REPO/releases/latest/download/lyricverse.apk"
+            "apkUrl": "https://github.com/$REPO/releases/download/$TAG/lyricverse.apk"
           }
           EOF
       - name: Sync Capacitor

@@ -1,6 +1,6 @@
 /**
  * Rotary volume knob. Drag around it (relative rotation, so touching never jumps the level),
- * 270 degree sweep, glowing accent arc, haptic detent every 2%, a heavier bump at 0 and 100,
+ * 270 degree sweep, coral arc, haptic detent every 2%, a heavier bump at 0 and 100,
  * double tap to mute. Also works with arrow keys and the - / + buttons.
  */
 import { useRef, useState } from 'react';
@@ -114,7 +114,7 @@ export function VolumeDial() {
     const [x2, y2] = polar(deg, R + (major ? 16 : 12));
     const lit = !muted && i / 50 <= level + 0.0001;
     ticks.push(
-      <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke={lit ? 'var(--accent)' : 'rgba(243,239,255,0.18)'} strokeWidth={major ? 2.2 : 1.3} strokeLinecap="round" opacity={lit ? (major ? 1 : 0.7) : 1} />,
+      <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke={lit ? 'var(--accent)' : 'var(--dial-tick)'} strokeWidth={major ? 2.2 : 1.3} strokeLinecap="round" opacity={lit ? (major ? 1 : 0.7) : 1} />,
     );
   }
 
@@ -157,8 +157,8 @@ export function VolumeDial() {
               </filter>
             </defs>
             {ticks}
-            <path d={arcPath(START, START + SWEEP)} stroke="rgba(243,239,255,0.08)" strokeWidth={8} fill="none" strokeLinecap="round" />
-            {shown > 0.001 && <path d={arcPath(START, end)} stroke="var(--accent)" strokeWidth={8} fill="none" strokeLinecap="round" filter="url(#dialGlow)" />}
+            <path d={arcPath(START, START + SWEEP)} stroke="var(--dial-track)" strokeWidth={8} fill="none" strokeLinecap="round" />
+            {shown > 0.001 && <path d={arcPath(START, end)} stroke="var(--accent)" strokeWidth={8} fill="none" strokeLinecap="round" />}
             {shown > 0.001 && (() => {
               const [x, y] = polar(end);
               return <circle cx={x} cy={y} r={7} fill="var(--ink)" stroke="var(--accent)" strokeWidth={3} />;
@@ -195,7 +195,7 @@ export function VolumeDial() {
           type="button"
           className="icon-btn"
           aria-label={muted ? 'Unmute' : 'Mute'}
-          style={muted ? { background: 'var(--ink)', color: '#1a0b3a' } : undefined}
+          style={muted ? { background: 'var(--ink)', color: 'var(--bg)' } : undefined}
           onClick={() => {
             haptic.medium();
             setMuted(!muted, target);

@@ -208,7 +208,7 @@ impl Analyzer {
         // 32 log-spaced bins 30 Hz .. 16 kHz
         let hz = self.sr / WIN as f32;
         let (lo, hi) = (30.0f32, 16000.0f32.min(self.sr / 2.0 - 1.0));
-        let mut spec = vec![0.0f32; BINS];
+        let mut spec = [0.0f32; BINS];
         let mut spec_max = 0.0f32;
         for (i, out) in spec.iter_mut().enumerate() {
             let f0 = lo * (hi / lo).powf(i as f32 / BINS as f32);

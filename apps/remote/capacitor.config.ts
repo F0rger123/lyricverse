@@ -4,7 +4,7 @@ const config: CapacitorConfig = {
   appId: 'com.f0rger.lyricverse.remote',
   appName: 'Lyricverse',
   webDir: 'dist',
-  backgroundColor: '#150c2c',
+  backgroundColor: '#0F1A2B',
   server: {
     // http scheme so the app can open ws:// and http:// connections to the PC on the home network.
     androidScheme: 'http',
@@ -12,7 +12,7 @@ const config: CapacitorConfig = {
   },
   android: {
     allowMixedContent: true,
-    backgroundColor: '#150c2c',
+    backgroundColor: '#0F1A2B',
   },
   plugins: {
     // Native HTTP for fetch: lets the app read GitHub release files without CORS trouble.

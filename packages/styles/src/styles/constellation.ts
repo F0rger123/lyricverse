@@ -1,152 +1,183 @@
-import { Base, def, FitCanvas, type Changed } from '../base';
-import { parseHex } from '../color';
-import type { AudioState, StyleContext } from '../types';
-import { FONT, h, hash, hashStr } from '../util';
+import { def, FitCanvas, type Changed } from '../base';
+import type { StyleContext } from '../types';
+import { FONT, h, hash } from '../util';
+import { E, Kinetic, whenFont } from './kit';
 
+/**
+ * Constellation: a night sky of points. Each word is drawn by the stars themselves; when the
+ * next word comes, every star flies along an arc to its new place, left to right.
+ */
 const CSS = `
-.lv-constellation{background:radial-gradient(120% 90% at 50% 110%,color-mix(in oklab,var(--bg) 70%,var(--c3) 20%),color-mix(in oklab,var(--bg) 75%,#000) 70%)}
-.lv-constellation .cn-lab{position:absolute;transform:translate(-50%,calc(-100% - 1.4*var(--u)));white-space:nowrap;font-family:var(--lv-font,${FONT.display});font-weight:300;font-style:italic;font-variation-settings:"opsz" 144;font-size:calc(2.7*var(--t));color:var(--fg);opacity:.22;transition:opacity .5s,font-size .4s,color .4s,text-shadow .4s;letter-spacing:-.01em}
-.lv-constellation .cn-lab.on{opacity:.8}
-.lv-constellation .cn-lab.cur{opacity:1;font-weight:600;font-size:calc(5.2*var(--t));color:var(--fg);text-shadow:0 0 calc(2.5*var(--u)) color-mix(in oklab,var(--ac) 80%,transparent)}
-.lv-constellation .cn-lab.below{transform:translate(-50%,calc(1.4*var(--u)))}
-.lv-constellation .cn-meta{position:absolute;left:4%;bottom:5%;font-family:${FONT.mono};font-size:calc(1.2*var(--u));letter-spacing:.25em;text-transform:uppercase;color:var(--fg);opacity:.6}
-.lv-constellation .cn-name{position:absolute;right:4%;top:5%;text-align:right;font-family:${FONT.display};font-style:italic;font-weight:300;font-size:calc(1.8*var(--u));color:var(--fg);opacity:.55}
+.lv-constellation .cs-by{position:absolute;left:0;right:0;bottom:9%;text-align:center;font-family:${FONT.grotesk};font-weight:600;font-size:calc(2.3*var(--t));color:var(--fg);opacity:.85}
 `;
 
 interface Star {
   x: number;
   y: number;
-  r: number;
+  fx: number;
+  fy: number;
+  tx: number;
+  ty: number;
+  d: number;
+  lit: boolean;
   tw: number;
+  bend: number;
 }
 
-class Constellation extends Base {
-  fc: FitCanvas;
-  labs: HTMLElement;
+class Constellation extends Kinetic {
+  cv: FitCanvas;
+  by: HTMLElement;
   stars: Star[] = [];
-  pts: { x: number; y: number }[] = [];
-  labels: HTMLElement[] = [];
-  wi = -1;
-  drawn = 0; // animated count of linked segments
-  meta: HTMLElement;
-  name: HTMLElement;
-  lineBorn = 0;
+  text = '';
+  shown = '';
+  isTitle = false;
+  off = document.createElement('canvas');
   constructor(root: HTMLElement, ctx: StyleContext) {
     super(root, ctx, 'constellation', CSS);
-    this.fc = new FitCanvas(this.el, 'cn-cv');
-    this.labs = h('div', '', this.el);
-    this.labs.style.cssText = 'position:absolute;inset:0';
-    this.meta = h('div', 'cn-meta', this.el);
-    this.name = h('div', 'cn-name', this.el);
-    const n = this.preview ? 90 : 260;
-    for (let i = 0; i < n; i++) this.stars.push({ x: hash(i * 1.31), y: hash(i * 2.17 + 4), r: 0.3 + hash(i * 3.7) ** 3 * 1.6, tw: hash(i * 5.3) * 6.28 });
+    this.cv = new FitCanvas(this.el, '', 1.25);
+    this.by = h('div', 'cs-by', this.el);
+    const N = this.preview ? 650 : 1100;
+    for (let i = 0; i < N; i++) {
+      const x = hash(i * 1.7);
+      const y = hash(i * 3.1 + 9);
+      this.stars.push({ x, y, fx: x, fy: y, tx: x, ty: y, d: 0, lit: false, tw: hash(i * 7.7) * 6.28, bend: hash(i * 2.3) - 0.5 });
+    }
+    this.onContext();
   }
-  layout(ws: string[], seed: number) {
-    const n = ws.length;
-    this.pts = ws.map((w, i) => {
-      const x = n === 1 ? 0.5 : 0.14 + (0.72 * i) / (n - 1);
-      const y = 0.3 + hash(seed * 13 + i * 7.7 + hashStr(w)) * 0.42;
-      return { x, y };
-    });
+  protected onContext(): void {
+    whenFont(`400 100px ${this.ctx.fontFamily ?? FONT.heavy}`, () => !this.destroyed && this.retarget(false));
   }
   render(c: Changed): void {
     const m = this.model();
-    if (c.line || !this.labels.length) {
-      this.layout(m.words, m.mode === 'lyric' ? m.li + 1 : 99);
-      this.labs.innerHTML = '';
-      this.labels = m.words.map((w, i) => {
-        const l = h('div', 'cn-lab', this.labs, w);
-        const p = this.pts[i];
-        l.style.left = `${(p.x * 100).toFixed(2)}%`;
-        l.style.top = `${(p.y * 100).toFixed(2)}%`;
-        if (i > 0 && p.y < this.pts[i - 1].y - 0.06) l.classList.add('below');
-        if (p.y < 0.36) l.classList.add('below');
-        return l;
-      });
-      this.drawn = 0;
-      this.lineBorn = this.t;
+    this.isTitle = m.mode === 'title';
+    const text = this.tx(this.isTitle ? m.title : m.words[Math.max(0, m.wi)] ?? '');
+    const key = this.isTitle ? `T|${m.title}` : `${m.li}|${m.wi}|${text}`;
+    this.by.textContent = this.isTitle ? m.artist : '';
+    if (key !== this.shown) {
+      this.shown = key;
+      this.text = text;
+      this.mark({ line: c.line, word: true });
+      this.retarget(true);
     }
-    this.wi = m.wi;
-    this.labels.forEach((l, i) => {
-      l.classList.toggle('on', i < m.wi);
-      l.classList.toggle('cur', i === m.wi);
-    });
-    this.meta.textContent = m.mode === 'lyric' ? `${m.title}${m.artist ? ' · ' + m.artist : ''}` : m.tag || 'Now playing';
-    this.name.textContent = m.mode === 'lyric' ? `line ${m.li + 1}` : m.artist;
   }
-  protected onTick(dt: number, t: number, a: AudioState): void {
-    const fc = this.fc;
-    fc.sync();
-    const g = fc.g;
-    const { w, h: hh } = fc;
-    g.clearRect(0, 0, w, hh);
-    const p = this.ctx.palette;
-    const [ar, ag, ab] = parseHex(p.accent).map((v) => Math.round(v * 255));
-    const [fr, fg, fb] = parseHex(p.fg).map((v) => Math.round(v * 255));
-    const u = Math.min(w, hh * 1.7778) / 100;
-    // starfield, slowly drifting
-    for (const s of this.stars) {
-      const x = ((s.x + t * 0.004 * s.r) % 1) * w;
-      const y = s.y * hh;
-      const al = 0.25 + 0.35 * Math.sin(t * 1.5 + s.tw) ** 2 + a.treble * 0.2;
-      g.fillStyle = `rgba(${fr},${fg},${fb},${al.toFixed(3)})`;
-      g.fillRect(x, y, s.r * u * 0.18, s.r * u * 0.18);
+  /** Sample the word into points and assign stars to them. */
+  retarget(animate: boolean): void {
+    const cw = this.preview ? 300 : 520;
+    const chh = Math.round(cw * 0.5625);
+    const o = this.off;
+    o.width = cw;
+    o.height = chh;
+    const g = o.getContext('2d', { willReadFrequently: true })!;
+    g.clearRect(0, 0, cw, chh);
+    const fam = this.ctx.fontFamily ?? FONT.heavy;
+    g.font = `400 100px ${fam}`;
+    const w100 = Math.max(1, g.measureText(this.text).width);
+    const ts = this.ctx.look.textScale || 1;
+    let size = Math.min(chh * (this.isTitle ? 0.26 : 0.42) * ts, ((cw * 0.86) / w100) * 100);
+    const lines: string[] = [];
+    if (this.isTitle && w100 * (size / 100) > cw * 0.86) {
+      const ws = this.text.split(' ');
+      const half = Math.ceil(ws.length / 2);
+      lines.push(ws.slice(0, half).join(' '), ws.slice(half).join(' '));
+      g.font = `400 100px ${fam}`;
+      const wm = Math.max(...lines.map((l) => g.measureText(l).width), 1);
+      size = Math.min(chh * 0.24 * ts, ((cw * 0.86) / wm) * 100);
+    } else lines.push(this.text);
+    g.font = `400 ${size}px ${fam}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = '#fff';
+    const lh = size * 1.02;
+    lines.forEach((l, i) => g.fillText(l, cw / 2, chh * (this.isTitle ? 0.46 : 0.5) + (i - (lines.length - 1) / 2) * lh));
+    const data = g.getImageData(0, 0, cw, chh).data;
+    const pts: [number, number][] = [];
+    const step = this.preview ? 2 : 3;
+    for (let y = 0; y < chh; y += step) for (let x = (y / step) % 2 ? 1 : 0; x < cw; x += step) if (data[(y * cw + x) * 4 + 3] > 140) pts.push([x / cw, y / chh]);
+    const N = this.stars.length;
+    let use = pts;
+    if (pts.length > N * 0.8) {
+      use = [];
+      const keep = (N * 0.8) / pts.length;
+      for (let i = 0; i < pts.length; i++) if (hash(i * 0.37) < keep) use.push(pts[i]);
     }
-    // links between sung words
-    const target = Math.max(0, this.wi);
-    this.drawn += (target - this.drawn) * (1 - Math.exp(-dt * 7));
-    const P = this.pts.map((q) => ({ x: q.x * w, y: q.y * hh }));
-    g.lineWidth = Math.max(1, u * 0.14);
-    g.strokeStyle = `rgba(${ar},${ag},${ab},0.75)`;
-    g.shadowColor = `rgba(${ar},${ag},${ab},0.8)`;
-    g.shadowBlur = this.preview ? 0 : u * 1.2;
-    g.beginPath();
-    for (let i = 0; i < P.length - 1; i++) {
-      const k = Math.min(1, Math.max(0, this.drawn - i));
-      if (k <= 0) break;
-      g.moveTo(P[i].x, P[i].y);
-      g.lineTo(P[i].x + (P[i + 1].x - P[i].x) * k, P[i].y + (P[i + 1].y - P[i].y) * k);
-    }
-    g.stroke();
-    // faint dashed guide for the rest of the line
-    g.shadowBlur = 0;
-    g.setLineDash([u * 0.4, u * 0.9]);
-    g.strokeStyle = `rgba(${fr},${fg},${fb},0.14)`;
-    g.beginPath();
-    for (let i = Math.max(0, Math.floor(this.drawn)); i < P.length - 1; i++) {
-      g.moveTo(P[i].x, P[i].y);
-      g.lineTo(P[i + 1].x, P[i + 1].y);
-    }
-    g.stroke();
-    g.setLineDash([]);
-    // word stars
-    P.forEach((q, i) => {
-      const on = i <= this.wi;
-      const cur = i === this.wi;
-      const r = u * (cur ? 0.9 + a.pulse * 0.7 : on ? 0.55 : 0.35);
-      const grd = g.createRadialGradient(q.x, q.y, 0, q.x, q.y, r * (cur ? 7 : 4));
-      grd.addColorStop(0, on ? `rgba(255,255,255,1)` : `rgba(${fr},${fg},${fb},.5)`);
-      grd.addColorStop(0.18, on ? `rgba(${ar},${ag},${ab},.9)` : `rgba(${fr},${fg},${fb},.18)`);
-      grd.addColorStop(1, `rgba(${ar},${ag},${ab},0)`);
-      g.fillStyle = grd;
-      g.beginPath();
-      g.arc(q.x, q.y, r * (cur ? 7 : 4), 0, 6.283);
-      g.fill();
-      if (cur && !this.preview) {
-        g.strokeStyle = `rgba(255,255,255,${0.5 * (1 - a.pulse * 0.5)})`;
-        g.lineWidth = Math.max(1, u * 0.08);
-        g.beginPath();
-        g.moveTo(q.x - r * 9, q.y);
-        g.lineTo(q.x + r * 9, q.y);
-        g.moveTo(q.x, q.y - r * 9);
-        g.lineTo(q.x, q.y + r * 9);
-        g.stroke();
+    use.sort((a, b) => a[0] - b[0]);
+    // stars nearest in x take the word; the rest return to the sky
+    const order = this.stars.map((s, i) => i).sort((a, b) => this.stars[a].x - this.stars[b].x);
+    const pick = new Set<number>();
+    const stride = N / Math.max(1, use.length);
+    for (let i = 0; i < use.length; i++) pick.add(order[Math.min(N - 1, Math.floor(i * stride))]);
+    let ui = 0;
+    for (const idx of order) {
+      const s = this.stars[idx];
+      s.fx = s.x;
+      s.fy = s.y;
+      if (pick.has(idx) && ui < use.length) {
+        s.tx = use[ui][0];
+        s.ty = use[ui][1];
+        s.lit = true;
+        ui++;
+      } else {
+        s.tx = hash(idx * 1.7 + this.text.length * 0.13);
+        s.ty = hash(idx * 3.1 + 9 + this.text.length * 0.29);
+        s.lit = false;
       }
-    });
+      s.d = (s.tx * 0.16 + hash(idx) * 0.05) * (animate ? 1 : 0);
+    }
+    if (!animate) for (const s of this.stars) (s.fx = s.x = s.tx), (s.fy = s.y = s.ty);
+  }
+  protected onTick(): void {
+    const cv = this.cv;
+    if (cv.sync()) this.retarget(false);
+    const g = cv.g;
+    const W = cv.w;
+    const H = cv.h;
+    const p = this.ctx.palette;
+    g.fillStyle = p.bg;
+    g.fillRect(0, 0, W, H);
+    const age = this.wordAge();
+    const sc = 1 + this.hit * 0.018;
+    const r = Math.max(0.8, (W / (this.preview ? 300 : 520)) * (this.preview ? 0.8 : 1.2));
+    const amt = Math.min(1, this.amt);
+    g.fillStyle = p.fg;
+    const lit: Star[] = [];
+    for (const s of this.stars) {
+      const k = E.inOutCubic((age - s.d) / 0.42);
+      const arc = Math.sin(k * Math.PI) * s.bend * 0.12;
+      s.x = s.fx + (s.tx - s.fx) * k;
+      s.y = s.fy + (s.ty - s.fy) * k + arc;
+      if (s.lit) {
+        lit.push(s);
+        continue;
+      }
+      const a = 0.25 + 0.2 * Math.sin(this.clk * 1.3 * amt + s.tw);
+      g.globalAlpha = a;
+      g.fillRect((s.x - 0.5) * W * sc + W / 2 - r * 0.45, (s.y - 0.5) * H * sc + H / 2 - r * 0.45, r * 0.9, r * 0.9);
+    }
+    g.globalAlpha = 1;
+    g.beginPath();
+    for (const s of lit) {
+      const x = (s.x - 0.5) * W * sc + W / 2;
+      const y = (s.y - 0.5) * H * sc + H / 2;
+      g.moveTo(x + r, y);
+      g.arc(x, y, r, 0, 6.2832);
+    }
+    g.fillStyle = p.fg;
+    g.fill();
+    // a handful of accent stars inside the word
+    g.beginPath();
+    for (let i = 0; i < lit.length; i += 9) {
+      const s = lit[i];
+      const x = (s.x - 0.5) * W * sc + W / 2;
+      const y = (s.y - 0.5) * H * sc + H / 2;
+      g.moveTo(x + r * 1.1, y);
+      g.arc(x, y, r * 1.1, 0, 6.2832);
+    }
+    g.fillStyle = p.accent;
+    g.fill();
   }
 }
 
 export const constellation = def(
-  { id: 'constellation', name: 'Constellation', vibes: ['chill'], description: 'Each word is a star; as the line is sung the stars join up into a constellation.', swatch: ['#070b1f', '#eef1ff', '#ffd36b'] },
+  { id: 'constellation', name: 'Constellation', vibes: ['chill'], description: 'Each word is drawn in stars; on the next word every star arcs across the sky to its new place.', swatch: ['#0a1030', '#f4f1ff', '#ffcf4a'] },
   Constellation,
 );

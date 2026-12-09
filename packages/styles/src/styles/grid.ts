@@ -1,72 +1,84 @@
+/**
+ * Grid: a Swiss poster grid. Each word claims its own cell (long words take two) and snaps in as
+ * it is sung: a solid block wipes across the cell, then the word rises out of it.
+ */
 import { Base, def, type Changed } from '../base';
 import type { StyleContext } from '../types';
 import { esc, fitText, FONT, h, hash } from '../util';
 
 const CSS = `
 .lv-grid{background:var(--bg);color:var(--fg)}
-.lv-grid .gd-cells{position:absolute;inset:5% 4% 7%;display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(3,1fr)}
-.lv-grid .gd-lines{position:absolute;inset:5% 4% 7%;pointer-events:none;background-image:linear-gradient(color-mix(in oklab,var(--fg) 20%,transparent) calc(.12*var(--u)),transparent calc(.12*var(--u))),linear-gradient(90deg,color-mix(in oklab,var(--fg) 20%,transparent) calc(.12*var(--u)),transparent calc(.12*var(--u)));background-size:25% 33.333%;border-right:calc(.12*var(--u)) solid color-mix(in oklab,var(--fg) 20%,transparent);border-bottom:calc(.12*var(--u)) solid color-mix(in oklab,var(--fg) 20%,transparent)}
-.lv-grid .gd-fill{position:absolute;background:var(--ac);opacity:0;pointer-events:none}
-.lv-grid .w{position:relative;display:flex;align-items:flex-end;padding:calc(.9*var(--u));overflow:hidden;font-family:var(--lv-font,${FONT.heavy});line-height:.85;letter-spacing:-.03em;transition:opacity .3s,color .3s}
-.lv-grid .w span{white-space:nowrap;display:block}
-.lv-grid .w.old{opacity:.42}
-.lv-grid .w.cur{color:var(--fg)}
-.lv-grid .w.new span{animation:gdSnap .3s cubic-bezier(.2,1.5,.4,1) both}
-@keyframes gdSnap{from{transform:scale(.55) translateY(20%);opacity:0}to{transform:none;opacity:1}}
-.lv-grid .w i{position:absolute;left:calc(.9*var(--u));top:calc(.7*var(--u));font-style:normal;font-family:${FONT.mono};font-size:calc(1*var(--u));letter-spacing:.1em;opacity:.6}
-.lv-grid .gd-foot{position:absolute;left:4%;right:4%;bottom:1.6%;display:flex;justify-content:space-between;font-family:${FONT.mono};font-size:calc(1.1*var(--u));letter-spacing:.2em;text-transform:uppercase;opacity:.7}
+.lv-grid .gd-g{position:absolute;inset:4.5% 4.5% 6%;display:grid;border:calc(.2*var(--u)) solid color-mix(in oklab,var(--fg) 50%,transparent)}
+.lv-grid .c{position:relative;overflow:hidden;display:flex;align-items:flex-end;padding:calc(1.1*var(--u)) calc(1.4*var(--u));box-shadow:inset calc(-.16*var(--u)) calc(-.16*var(--u)) 0 color-mix(in oklab,var(--fg) 32%,transparent)}
+.lv-grid .c::before{content:"";position:absolute;inset:calc(.11*var(--u));background:var(--fg);transform:scaleX(0);transform-origin:0 50%;transition:transform .2s cubic-bezier(.6,0,.2,1)}
+.lv-grid .c b{position:relative;display:inline-block;font-family:var(--lv-font,${FONT.heavy});font-weight:400;line-height:.82;letter-spacing:-.04em;white-space:nowrap;color:var(--fg);transform:translateY(115%);padding-bottom:.04em}
+.lv-grid .c.on b{transform:none;transition:transform .38s cubic-bezier(.2,1.3,.35,1) .08s}
+.lv-grid .c.now::before{transform:scaleX(1)}
+.lv-grid .c.now b{color:var(--bg)}
+.lv-grid .c.now{transform:scale(calc(1 + var(--pulse)*.025));transform-origin:0 100%}
+.lv-grid .c.k{font-family:${FONT.grotesk}}
+.lv-grid .gd-cred{position:absolute;right:4.5%;bottom:1.6%;font-family:${FONT.heavy};font-size:calc(1.15*var(--u));letter-spacing:.01em;color:var(--fg);opacity:.85}
+.lv-preview.lv-grid .gd-cred{display:none}
 `;
 
+/** Grid shape for n words: big cells, reading order, one spare cell now and then for rhythm. */
+function shape(n: number): [number, number] {
+  if (n <= 1) return [1, 1];
+  if (n === 2) return [2, 1];
+  if (n <= 4) return [2, 2];
+  if (n <= 6) return [3, 2];
+  if (n <= 9) return [3, 3];
+  return [4, Math.ceil(n / 4)];
+}
+
 class Grid extends Base {
-  cells: HTMLElement;
-  fill: HTMLElement;
-  foot: HTMLElement;
+  g: HTMLElement;
+  cred: HTMLElement;
   constructor(root: HTMLElement, ctx: StyleContext) {
     super(root, ctx, 'grid', CSS);
-    this.fill = h('div', 'gd-fill', this.el);
+    this.g = h('div', 'gd-g', this.el);
     h('div', 'gd-lines', this.el);
-    this.cells = h('div', 'gd-cells', this.el);
-    this.foot = h('div', 'gd-foot', this.el);
+    this.cred = h('div', 'gd-cred', this.el);
   }
+
   render(c: Changed): void {
     const m = this.model();
-    const wi = Math.max(0, m.wi);
-    const seed = m.li * 7 + 3;
-    const used = new Set<number>();
-    let html = '';
-    const shown = m.mode === 'lyric' ? m.words.slice(0, wi + 1) : m.words;
-    const place: { col: number; row: number; span: number }[] = [];
-    shown.slice(-12).forEach((w, j) => {
-      let cell = Math.floor(hash(seed + j * 5.3) * 12);
-      while (used.has(cell)) cell = (cell + 1) % 12;
-      const col = (cell % 4) + 1;
-      const row = Math.floor(cell / 4) + 1;
-      const span = w.length > 5 && col < 4 && !used.has(cell + 1) ? 2 : 1;
-      used.add(cell);
-      if (span === 2) used.add(cell + 1);
-      place.push({ col, row, span });
-      const cur = m.mode === 'lyric' ? j === shown.length - 1 : j === m.wi;
-      html += `<div class="w ${cur ? 'cur' : 'old'} ${cur && c.word ? 'new' : ''}" style="grid-column:${col}/span ${span};grid-row:${row}"><i>${String(j + 1).padStart(2, '0')}</i><span>${esc(w)}</span></div>`;
-    });
-    this.cells.innerHTML = html;
-    this.cells.querySelectorAll<HTMLElement>('.w').forEach((cell) => fitText(cell.querySelector('span')!, { max: 11, min: 2, box: cell, w: 0.9, h: 0.8 }));
-    const last = m.mode === 'lyric' ? place[place.length - 1] : place[Math.max(0, m.wi)];
-    if (last && c.word) {
-      const fs = this.fill.style;
-      fs.left = `calc(4% + ${(last.col - 1) * 23}%)`;
-      fs.top = `calc(5% + ${(last.row - 1) * 29.33}%)`;
-      fs.width = `${23 * last.span}%`;
-      fs.height = '29.33%';
-      this.fill.animate([{ opacity: 0.55 }, { opacity: 0 }], { duration: 500, easing: 'ease-out' });
+    const title = m.mode === 'title';
+    const ws = title ? [...m.words, ...(m.artist ? m.artist.split(/\s+/) : [])].slice(0, 12) : m.words.slice(0, 16);
+    const sig = `${title}|${m.li}|${ws.join(' ')}`;
+    if (this.g.dataset.sig !== sig) {
+      this.g.dataset.sig = sig;
+      const [cols, rows] = shape(ws.length);
+      this.g.style.gridTemplateColumns = `repeat(${cols},1fr)`;
+      this.g.style.gridTemplateRows = `repeat(${rows},1fr)`;
+      // spare cells go in as empty boxes at seeded spots, keeping reading order
+      const spare = cols * rows - ws.length;
+      const gaps = new Set<number>();
+      for (let k = 0; k < spare; k++) gaps.add(Math.floor(hash(m.li * 7.1 + k * 3.3) * (ws.length - 1)) + 1);
+      const artistFrom = m.words.length;
+      let html = '';
+      ws.forEach((w, j) => {
+        if (gaps.has(j)) html += '<div class="c e"></div>';
+        html += `<div class="c w${title && j >= artistFrom ? ' k' : ''}"><b>${esc(w)}</b></div>`;
+      });
+      for (let k = gaps.size; k < spare; k++) html += '<div class="c e"></div>';
+      this.g.innerHTML = html;
+      void this.g.offsetWidth;
     }
-    this.foot.innerHTML = `<span>${esc(m.title)}</span><span>${m.mode === 'lyric' ? `${m.li + 1}.${wi + 1}` : esc(m.artist)}</span>`;
-  }
-  protected onBeat(s: number, n: number): void {
-    if (n % 4 === 0) this.cells.animate([{ transform: `scale(${1 + 0.012 * s})` }, { transform: 'none' }], { duration: 260, easing: 'ease-out' });
+    if (!c.word || this.g.dataset.fit !== sig) {
+      this.g.dataset.fit = sig;
+      this.g.querySelectorAll<HTMLElement>('.c b').forEach((b) => fitText(b, { max: 24, min: 2, box: b.parentElement!, w: 0.9, h: 0.88 }));
+    }
+    const cs = this.g.querySelectorAll<HTMLElement>('.c.w');
+    cs.forEach((el, j) => {
+      el.classList.toggle('on', title || j <= m.wi);
+      el.classList.toggle('now', title ? j === m.wi % Math.max(1, m.words.length) : j === m.wi);
+    });
+    this.cred.textContent = title ? '' : `${m.title}${m.artist ? ' / ' + m.artist : ''}`;
   }
 }
 
 export const grid = def(
-  { id: 'grid', name: 'Grid', vibes: ['hype'], description: 'Each word snaps into a different cell until the line is complete.', swatch: ['#1f3dff', '#d4f04c', '#ff4fa3'] },
+  { id: 'grid', name: 'Grid', vibes: ['hype'], description: 'A Swiss poster grid. Each word snaps into its own cell, the word being sung flipped into a solid block.', swatch: ['#1f3dff', '#d4f04c', '#ff4fa3'] },
   Grid,
 );

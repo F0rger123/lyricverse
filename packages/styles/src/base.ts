@@ -50,6 +50,9 @@ const BASE_CSS = `
 .lv-bgext .lv-s{background:transparent!important}
 .lv-bgext .lv-s .lv-bgx{display:none!important}
 .lv-s .lv-abs{position:absolute}
+.lv-s .kin{will-change:transform}
+@keyframes lvFadeIn{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.lv-s .kin{animation-name:lvFadeIn!important;animation-duration:.25s!important;animation-delay:0s!important}}
 .lv-s .lv-tag{font-family:'Space Mono',monospace;font-size:calc(1.2*var(--u));letter-spacing:.3em;text-transform:uppercase}
 `;
 
@@ -165,6 +168,11 @@ export abstract class Base implements StyleInstance {
     return this.ctx.showNextLine !== false;
   }
 
+  /** Photosensitive-safe mode (default on): no flashes, strobing, inversion or flicker. */
+  get calm(): boolean {
+    return this.ctx.calmFlashes !== false;
+  }
+
   /** Estimated song position, extrapolated a little between updates. */
   pos(): number {
     if (!this.posAt) return this.frame.positionMs;
@@ -231,6 +239,7 @@ export abstract class Base implements StyleInstance {
     else s.removeProperty('--lv-font');
     this.el.classList.toggle('lv-upper', !!look.uppercase);
     this.el.classList.toggle('lv-preview', !!preview);
+    this.el.classList.toggle('lv-calm', this.ctx.calmFlashes !== false);
   }
 }
 

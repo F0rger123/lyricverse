@@ -1,88 +1,91 @@
+/**
+ * Vinyl: a record seen from above, huge, bleeding off the left edge and turning at 33 1/3.
+ * The light on the grooves stays put while the disc turns under it, like the real thing.
+ * The line plays out beside it, each word rising into place in the label's color.
+ */
 import { Base, def, type Changed } from '../base';
-import type { StyleContext } from '../types';
+import type { AudioState, StyleContext } from '../types';
 import { esc, fitText, FONT, h } from '../util';
-import { wordSpans } from './common';
 
 const CSS = `
-.lv-vinyl{background:radial-gradient(90% 120% at 25% 50%,color-mix(in oklab,var(--c4) 45%,var(--bg)),var(--bg) 72%)}
-.lv-vinyl .vn-svg{position:absolute;left:-5%;top:50%;width:62%;aspect-ratio:1;transform:translateY(-50%)}
-.lv-vinyl .vn-svg svg{width:100%;height:100%;overflow:visible;filter:drop-shadow(0 calc(2*var(--u)) calc(3*var(--u)) rgba(0,0,0,.45))}
-.lv-vinyl .vn-lyr{position:absolute;left:58%;right:4%;top:14%;bottom:14%;display:flex;flex-direction:column;justify-content:center}
-.lv-vinyl .vn-line{font-family:var(--lv-font,${FONT.display});font-weight:800;font-variation-settings:"opsz" 144;line-height:.98;letter-spacing:-.02em;color:var(--fg)}
-.lv-vinyl .vn-line span{transition:opacity .25s,color .25s}
-.lv-vinyl .vn-line .up{opacity:.22}
-.lv-vinyl .vn-line .now{color:var(--ac)}
-.lv-vinyl .vn-nx{margin-top:calc(2.4*var(--u));font-family:${FONT.mono};font-size:calc(1.5*var(--t));letter-spacing:.06em;color:color-mix(in oklab,var(--fg) 60%,var(--ac));line-height:1.4}
-.lv-vinyl .vn-side{position:absolute;right:4%;top:5%;font-family:${FONT.mono};font-size:calc(1.1*var(--u));letter-spacing:.3em;text-transform:uppercase;color:var(--fg);opacity:.6}
+.lv-vinyl{background:var(--bg);color:var(--fg)}
+.lv-vinyl .vn-rec{position:absolute;top:50%;left:calc(-34*var(--u));width:calc(104*var(--u) * .9);aspect-ratio:1;transform:translateY(-50%)}
+.lv-vinyl .vn-shadow{position:absolute;inset:0;border-radius:50%;box-shadow:calc(1.5*var(--u)) calc(2.5*var(--u)) calc(5*var(--u)) rgba(0,0,0,.55)}
+.lv-vinyl .vn-disc{position:absolute;inset:0;border-radius:50%;will-change:transform;
+  background:radial-gradient(circle,transparent 31%,#0b0b0c 31.2%,#0b0b0c 33%,transparent 33.2%),
+  repeating-radial-gradient(circle,#131314 0 .32%,#0a0a0b .32% .62%,#161617 .62% .7%),#0c0c0d}
+.lv-vinyl .vn-band{position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle,transparent 55%,rgba(0,0,0,.7) 55.3%,transparent 55.9%,transparent 74%,rgba(0,0,0,.7) 74.3%,transparent 74.9%)}
+.lv-vinyl .vn-label{position:absolute;inset:34%;border-radius:50%;background:var(--ac);display:flex;align-items:center;justify-content:center;box-shadow:inset 0 0 0 calc(.35*var(--u)) color-mix(in oklab,var(--ac) 70%,#000)}
+.lv-vinyl .vn-label svg{position:absolute;inset:4%;width:92%;height:92%;overflow:visible}
+.lv-vinyl .vn-label text{fill:var(--bg);font-family:${FONT.display};font-style:italic;font-weight:800;font-size:10px;letter-spacing:.8px}
+.lv-vinyl .vn-label .sm{font-family:${FONT.mono};font-style:normal;font-weight:700;font-size:6px;letter-spacing:1.6px}
+.lv-vinyl .vn-hole{position:absolute;left:50%;top:50%;width:3.4%;height:3.4%;transform:translate(-50%,-50%);border-radius:50%;background:var(--bg);box-shadow:inset 0 calc(.2*var(--u)) calc(.3*var(--u)) rgba(0,0,0,.6)}
+.lv-vinyl .vn-sheen{position:absolute;inset:0;border-radius:50%;pointer-events:none;mix-blend-mode:screen;
+  background:conic-gradient(from 20deg,transparent 0 8%,rgba(255,255,255,.16) 13%,transparent 19%,transparent 50%,rgba(255,255,255,.12) 63%,transparent 69%);
+  -webkit-mask:radial-gradient(circle,transparent 33.5%,#000 34%);mask:radial-gradient(circle,transparent 33.5%,#000 34%)}
+.lv-vinyl .vn-lyr{position:absolute;left:58%;right:5%;top:12%;bottom:12%;display:flex;flex-direction:column;justify-content:center}
+.lv-vinyl .vn-line{font-family:var(--lv-font,${FONT.display});font-weight:800;font-variation-settings:"opsz" 144,"SOFT" 20;line-height:.96;letter-spacing:-.03em;text-wrap:balance}
+.lv-vinyl .vn-line .w{display:inline-block;color:var(--fg)}
+.lv-vinyl .vn-line .w.up{color:transparent;-webkit-text-stroke:calc(.14*var(--u)) color-mix(in oklab,var(--fg) 45%,transparent)}
+.lv-vinyl .vn-line .w.now{color:var(--ac);animation:vnRise .5s cubic-bezier(.2,1.4,.35,1) both}
+@keyframes vnRise{from{transform:translateY(.28em) rotate(4deg)}to{transform:none}}
+.lv-vinyl .vn-nx{margin-top:calc(2.6*var(--u));font-family:${FONT.display};font-style:italic;font-weight:400;font-size:calc(2.4*var(--t));line-height:1.2;color:color-mix(in oklab,var(--fg) 62%,var(--bg))}
+.lv-preview.lv-vinyl .vn-nx{display:none}
+.lv-preview.lv-vinyl .vn-lyr{left:54%;right:4%}
 `;
 
 class Vinyl extends Base {
-  disc!: SVGGElement;
-  rim!: SVGGElement;
-  tp!: SVGTextPathElement;
-  label!: SVGTextPathElement;
-  arm!: SVGGElement;
+  disc: HTMLElement;
+  lab: SVGSVGElement;
   lyr: HTMLElement;
   line: HTMLElement;
   nx: HTMLElement;
-  side: HTMLElement;
   angle = 0;
   constructor(root: HTMLElement, ctx: StyleContext) {
     super(root, ctx, 'vinyl', CSS);
-    const wrap = h('div', 'vn-svg', this.el);
-    const u = this.uid;
-    let grooves = '';
-    for (let r = 178; r < 478; r += 5) grooves += `<circle cx="500" cy="500" r="${r}" stroke="${r % 25 < 5 ? '#26262a' : '#161618'}" stroke-width="${r % 40 < 5 ? 3 : 1.4}"/>`;
-    wrap.innerHTML = `<svg viewBox="-60 -60 1120 1120" aria-hidden="true">
-<defs>
-<path id="vr${u}" d="M500,500 m-530,0 a530,530 0 1,1 1060,0 a530,530 0 1,1 -1060,0"/>
-<path id="vl${u}" d="M500,500 m-120,0 a120,120 0 1,1 240,0 a120,120 0 1,1 -240,0"/>
-<linearGradient id="vs${u}" x1="0" y1="0" x2="1" y2="1"><stop offset=".3" stop-color="#fff" stop-opacity="0"/><stop offset=".48" stop-color="#fff" stop-opacity=".14"/><stop offset=".52" stop-color="#fff" stop-opacity=".14"/><stop offset=".7" stop-color="#fff" stop-opacity="0"/></linearGradient>
-<radialGradient id="vg${u}"><stop offset=".6" style="stop-color:var(--ac)"/><stop offset="1" style="stop-color:color-mix(in oklab,var(--ac) 70%,#000)"/></radialGradient>
-</defs>
-<g class="rim"><text font-family="Space Mono" font-size="25" letter-spacing="8" style="fill:color-mix(in oklab,var(--fg) 55%,transparent)"><textPath href="#vr${u}" class="rimtp"></textPath></text></g>
-<circle cx="500" cy="500" r="484" fill="#0b0b0c"/>
-<g class="disc"><g fill="none">${grooves}</g>
-<circle cx="500" cy="500" r="168" fill="url(#vg${u})"/>
-<circle cx="500" cy="500" r="152" fill="none" stroke="#000" stroke-opacity=".22" stroke-width="2"/>
-<text font-family="Fraunces Variable, Fraunces" font-weight="900" font-style="italic" font-size="32" style="fill:var(--bg)"><textPath href="#vl${u}" class="lab"></textPath></text>
-<text x="500" y="512" text-anchor="middle" font-family="Space Mono" font-size="22" style="fill:var(--bg)">33</text></g>
-<circle cx="500" cy="500" r="484" fill="url(#vs${u})"/>
-<circle cx="500" cy="500" r="11" style="fill:var(--bg)"/>
-<g class="arm" stroke-linecap="round"><path d="M1010,60 L990,250 L820,420" stroke="#d6cec0" stroke-width="16" fill="none"/><rect x="790" y="400" width="60" height="34" rx="6" fill="#d6cec0" transform="rotate(-45 820 417)"/><circle cx="1010" cy="60" r="34" fill="#2b2b30" stroke="#d6cec0" stroke-width="8"/></g>
-</svg>`;
-    this.disc = wrap.querySelector('.disc')!;
-    this.rim = wrap.querySelector('.rim')!;
-    this.tp = wrap.querySelector('.rimtp')!;
-    this.label = wrap.querySelector('.lab')!;
-    this.arm = wrap.querySelector('.arm')!;
+    const rec = h('div', 'vn-rec', this.el);
+    h('div', 'vn-shadow', rec);
+    this.disc = h('div', 'vn-disc', rec);
+    h('div', 'vn-band', this.disc);
+    const label = h('div', 'vn-label', this.disc);
+    label.innerHTML = `<svg viewBox="0 0 100 100"><defs><path id="vnp${this.uid}" d="M50,50 m-38,0 a38,38 0 1,1 76,0 a38,38 0 1,1 -76,0"/></defs><text><textPath href="#vnp${this.uid}" startOffset="0"></textPath></text><text class="sm" x="50" y="70" text-anchor="middle">33 1/3</text></svg>`;
+    this.lab = label.firstElementChild as SVGSVGElement;
+    h('div', 'vn-hole', this.disc);
+    h('div', 'vn-sheen', rec);
     this.lyr = h('div', 'vn-lyr', this.el);
     this.line = h('div', 'vn-line', this.lyr);
     this.nx = h('div', 'vn-nx', this.lyr);
-    this.side = h('div', 'vn-side', this.el);
   }
-  render(_c: Changed): void {
+
+  render(c: Changed): void {
     const m = this.model();
-    this.line.innerHTML = m.mode === 'lyric' ? wordSpans(m.words, m.wi) : m.words.map((w, j) => `<span class="${j === m.wi ? 'now' : ''}">${esc(w)}</span>`).join(' ');
-    const nx = m.mode === 'lyric' ? m.next : m.artist;
-    this.nx.textContent = nx;
-    fitText(this.line, { max: 6.6, min: 2.2, box: this.lyr, h: 0.8 });
-    const rimText = (m.mode === 'lyric' ? m.next || m.title : `${m.title} · ${m.artist}`).toUpperCase();
-    if (this.tp.textContent?.indexOf(rimText) !== 0) this.tp.textContent = `${rimText}   /   `.repeat(Math.max(2, Math.ceil(160 / (rimText.length + 7))));
-    const lab = `${m.title.toUpperCase()}  ·  ${m.artist.toUpperCase()}  ·  SIDE A  ·  `;
-    if (this.label.textContent !== lab) this.label.textContent = lab.length > 46 ? `${m.title.toUpperCase().slice(0, 34)}  ·  SIDE A  ·  ` : lab;
-    this.side.textContent = m.mode === 'lyric' ? `Track ${String(m.li + 1).padStart(2, '0')}` : m.tag || 'Side A';
+    const title = m.mode === 'title';
+    const tp = this.lab.querySelector('textPath')!;
+    const lt = `${m.title}${m.artist ? '  ·  ' + m.artist : ''}`.toUpperCase();
+    if (tp.textContent !== lt) tp.textContent = lt;
+    const sig = `${title}|${m.li}|${m.words.join(' ')}`;
+    if (this.line.dataset.sig !== sig) {
+      this.line.dataset.sig = sig;
+      this.line.innerHTML = m.words.map((w) => `<span class="w">${esc(w)}</span>`).join(' ');
+      this.nx.textContent = title ? m.artist : m.next;
+      fitText(this.line, { max: 11, min: 2.5, box: this.lyr, w: 1, h: 0.78 });
+    } else if (!c.word) fitText(this.line, { max: 11, min: 2.5, box: this.lyr, w: 1, h: 0.78 });
+    this.line.querySelectorAll<HTMLElement>('.w').forEach((w, j) => {
+      const st = title || j < m.wi ? '' : j === m.wi ? 'now' : 'up';
+      if (w.dataset.st !== st) {
+        w.dataset.st = st;
+        w.className = `w ${st}`;
+      }
+    });
   }
-  protected onTick(dt: number, t: number): void {
-    this.angle = (this.angle + dt * 198) % 360; // 33 rpm
-    this.disc.setAttribute('transform', `rotate(${this.angle} 500 500)`);
-    this.rim.setAttribute('transform', `rotate(${(-t * 8) % 360} 500 500)`);
-    const p = this.frame.durationMs ? this.pos() / this.frame.durationMs : 0;
-    this.arm.setAttribute('transform', `rotate(${-6 + Math.min(1, p) * 14 + this.audio.pulse * 0.6} 1010 60)`);
+
+  protected onTick(dt: number, _t: number, _a: AudioState): void {
+    this.angle = (this.angle + dt * 200) % 360; // 33 1/3 rpm
+    this.disc.style.transform = `rotate(${this.angle.toFixed(2)}deg)`;
   }
 }
 
 export const vinyl = def(
-  { id: 'vinyl', name: 'Vinyl', vibes: ['chill'], description: 'The record turns at 33 and the line plays out beside it. The next line circles the rim.', swatch: ['#0b2a29', '#f3e7d3', '#ff7a45'] },
+  { id: 'vinyl', name: 'Vinyl', vibes: ['chill'], description: 'A huge record turning at 33 beside the line. Each word rises into place in the color of the label.', swatch: ['#0f2a29', '#f3e7d3', '#ff7a45'] },
   Vinyl,
 );

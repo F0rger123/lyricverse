@@ -1,184 +1,149 @@
-import { Base, def, FitCanvas, type Changed } from '../base';
-import type { AudioState, StyleContext } from '../types';
-import { esc, FONT, h } from '../util';
+import { def, type Changed } from '../base';
+import type { StyleContext } from '../types';
+import { esc, fitText, FONT, h, hash } from '../util';
+import { E, Kinetic } from './kit';
 
+/**
+ * Shatter: one huge condensed word on a flat field. When the next word lands, the old one
+ * breaks along a radial fracture into real shards that spin out and fall.
+ */
 const CSS = `
-.lv-shatter{background:radial-gradient(80% 80% at 50% 45%,color-mix(in oklab,var(--bg) 85%,var(--fg) 8%),color-mix(in oklab,var(--bg) 70%,#000) 80%)}
-.lv-shatter .sh-line{position:absolute;left:8%;right:8%;bottom:7%;text-align:center;font-family:${FONT.grotesk};font-weight:600;font-size:calc(2.1*var(--t));color:var(--fg);text-wrap:balance}
-.lv-shatter .sh-line span{opacity:.35}
-.lv-shatter .sh-line span.on{opacity:.85}
-.lv-shatter .sh-line span.cur{opacity:1;color:var(--ac)}
-.lv-shatter .sh-meta{position:absolute;left:4%;top:5%;right:4%;display:flex;justify-content:space-between;font-family:${FONT.mono};font-size:calc(1.2*var(--u));letter-spacing:.22em;text-transform:uppercase;color:var(--fg);opacity:.65}
+.lv-shatter .sh-box{position:absolute;left:5%;right:5%;top:10%;bottom:10%;display:flex;align-items:center;justify-content:center}
+.lv-shatter .sh-w{position:absolute;font-family:var(--lv-font,${FONT.tall});font-weight:400;line-height:.86;letter-spacing:-.01em;white-space:nowrap;text-transform:uppercase;color:var(--fg);will-change:transform}
+.lv-shatter .sh-w.title{white-space:normal;text-align:center;text-wrap:balance}
+.lv-shatter .sh-w.sd{color:color-mix(in oklab,var(--bg) 45%,#000)}
+.lv-shatter .sh-shard{position:absolute;will-change:transform,opacity}
+.lv-shatter .sh-shard.alt{color:color-mix(in oklab,var(--fg) 78%,var(--ac))}
+.lv-shatter .sh-by{position:absolute;left:0;right:0;bottom:7%;text-align:center;font-family:${FONT.grotesk};font-weight:700;font-size:calc(2.4*var(--t));color:var(--fg)}
 `;
 
 interface Shard {
-  pts: number[]; // triangle in source coords
-  cx: number;
-  cy: number;
-  x: number;
-  y: number;
+  el: HTMLElement;
   vx: number;
   vy: number;
-  r: number;
   vr: number;
-  life: number;
-  src: HTMLCanvasElement;
+  ox: number;
+  oy: number;
 }
 
-class Shatter extends Base {
-  fc: FitCanvas;
-  word = '';
-  born = 0;
+class Shatter extends Kinetic {
+  box: HTMLElement;
+  shake: HTMLElement;
+  by: HTMLElement;
+  cur: HTMLElement | null = null;
+  shadow: HTMLElement | null = null;
   shards: Shard[] = [];
-  line: HTMLElement;
-  meta: HTMLElement;
-  crack = 0;
+  breakAt = -99;
+  shown = '';
+  n = 0;
   constructor(root: HTMLElement, ctx: StyleContext) {
     super(root, ctx, 'shatter', CSS);
-    this.fc = new FitCanvas(this.el, 'sh-cv');
-    this.line = h('div', 'sh-line', this.el);
-    this.meta = h('div', 'sh-meta', this.el);
-  }
-  font(): string {
-    return this.ctx.fontFamily ?? FONT.heavy;
-  }
-  /** Size and draw the word into a context, centered. */
-  drawWord(g: CanvasRenderingContext2D, w: number, hh: number, word: string, scale = 1, alpha = 1) {
-    const fam = this.font();
-    let size = hh * 0.34 * (this.ctx.look.textScale || 1);
-    g.font = `900 ${size}px ${fam}`;
-    const mw = g.measureText(word).width;
-    if (mw > w * 0.86) size *= (w * 0.86) / mw;
-    g.save();
-    g.translate(w / 2, hh * 0.46);
-    g.scale(scale, scale);
-    g.font = `900 ${size}px ${fam}`;
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.globalAlpha = alpha;
-    const p = this.ctx.palette;
-    g.fillStyle = p.accent;
-    g.fillText(word, size * 0.04, size * 0.05);
-    g.fillStyle = p.fg;
-    g.fillText(word, 0, 0);
-    g.restore();
-  }
-  breakWord(word: string) {
-    const { w, h: hh } = this.fc;
-    if (!word || w < 4) return;
-    const src = document.createElement('canvas');
-    src.width = w;
-    src.height = hh;
-    this.drawWord(src.getContext('2d')!, w, hh, word);
-    const cols = this.preview ? 6 : 12;
-    const rows = this.preview ? 3 : 5;
-    const x0 = w * 0.05;
-    const y0 = hh * 0.22;
-    const cw = (w * 0.9) / cols;
-    const ch = (hh * 0.48) / rows;
-    const jit = (i: number, j: number) => [x0 + i * cw + (i > 0 && i < cols ? (Math.random() - 0.5) * cw * 0.7 : 0), y0 + j * ch + (j > 0 && j < rows ? (Math.random() - 0.5) * ch * 0.7 : 0)];
-    const grid: number[][][] = [];
-    for (let i = 0; i <= cols; i++) {
-      grid.push([]);
-      for (let j = 0; j <= rows; j++) grid[i].push(jit(i, j));
-    }
-    const cx0 = w / 2;
-    const cy0 = hh * 0.46;
-    const add = (a: number[], b: number[], c: number[]) => {
-      const cx = (a[0] + b[0] + c[0]) / 3;
-      const cy = (a[1] + b[1] + c[1]) / 3;
-      const dx = cx - cx0;
-      const dy = cy - cy0;
-      const d = Math.hypot(dx, dy) || 1;
-      const sp = (0.6 + Math.random() * 1.2) * w * 0.5;
-      this.shards.push({ pts: [a[0], a[1], b[0], b[1], c[0], c[1]], cx, cy, x: 0, y: 0, vx: (dx / d) * sp + (Math.random() - 0.5) * w * 0.2, vy: (dy / d) * sp * 0.7 - hh * 0.25, r: 0, vr: (Math.random() - 0.5) * 8, life: 0, src });
-    };
-    for (let i = 0; i < cols; i++)
-      for (let j = 0; j < rows; j++) {
-        const a = grid[i][j];
-        const b = grid[i + 1][j];
-        const c = grid[i + 1][j + 1];
-        const d = grid[i][j + 1];
-        if (Math.random() > 0.5) {
-          add(a, b, c);
-          add(a, c, d);
-        } else {
-          add(a, b, d);
-          add(b, c, d);
-        }
-      }
+    this.shake = h('div', 'lv-abs', this.el);
+    this.shake.style.inset = '0';
+    this.box = h('div', 'sh-box', this.shake);
+    this.by = h('div', 'sh-by', this.el);
   }
   render(c: Changed): void {
     const m = this.model();
-    const next = this.tx(m.wi >= 0 ? m.words[m.wi] : m.words[0] ?? '');
-    if (c.word && next !== this.word) {
-      this.breakWord(this.word);
-      this.word = next;
-      this.born = this.t;
-      this.crack = 1;
+    const title = m.mode === 'title';
+    const text = title ? m.title : m.words[Math.max(0, m.wi)] ?? '';
+    const key = title ? `T|${m.title}` : `${m.li}|${m.wi}|${text}`;
+    if (key !== this.shown || !this.cur) {
+      this.shown = key;
+      if (this.cur) this.breakWord(this.cur);
+      this.shadow?.remove();
+      this.shadow = h('div', 'sh-w sd' + (title ? ' title' : ''), this.box);
+      this.cur = h('div', 'sh-w' + (title ? ' title' : ''), this.box);
+      this.cur.innerHTML = this.shadow.innerHTML = esc(text);
+      this.mark({ line: c.line, word: true });
+      this.n++;
     }
-    if (m.mode === 'lyric') this.line.innerHTML = m.words.map((w, i) => `<span class="${i < m.wi ? 'on' : i === m.wi ? 'cur' : ''}">${esc(w)}</span>`).join(' ');
-    else this.line.innerHTML = `<span class="on">${esc(m.artist)}</span>`;
-    this.meta.innerHTML = `<span>${esc(m.title)}</span><span>${esc(m.mode === 'lyric' ? `${m.li + 1}/${this.frame.lines.length}` : m.tag)}</span>`;
+    const s = fitText(this.cur, title ? { max: 16, min: 3, box: this.box, h: 0.85 } : { max: 34, min: 5, box: this.box, w: 0.92, h: 0.95 });
+    if (this.shadow) this.shadow.style.fontSize = this.cur.style.fontSize;
+    void s;
+    this.by.textContent = title ? m.artist : '';
   }
-  protected onBeat(s: number): void {
-    this.crack = Math.max(this.crack, s * 0.6);
+  breakWord(el: HTMLElement): void {
+    this.shadow?.remove();
+    this.shadow = null;
+    if (this.amt < 0.05) {
+      el.remove();
+      return;
+    }
+    for (const s of this.shards) s.el.remove();
+    this.shards = [];
+    const seed = this.n * 13.7;
+    const ix = 35 + hash(seed) * 30;
+    const iy = 35 + hash(seed + 1) * 30;
+    const K = this.preview ? 5 : 8;
+    const angs: number[] = [];
+    for (let i = 0; i < K; i++) angs.push(((i + 0.25 + hash(seed + i * 3) * 0.5) / K) * Math.PI * 2);
+    const r1 = 18 + hash(seed + 7) * 14;
+    const pt = (a: number, r: number) => `${(ix + Math.cos(a) * r * 1.6).toFixed(1)}% ${(iy + Math.sin(a) * r).toFixed(1)}%`;
+    const html = el.innerHTML;
+    const fs = el.style.fontSize;
+    const cls = el.className;
+    el.remove();
+    for (let i = 0; i < K; i++) {
+      const a0 = angs[i];
+      const a1 = angs[(i + 1) % K] + (i === K - 1 ? Math.PI * 2 : 0);
+      const am = (a0 + a1) / 2;
+      const rr = r1 * (0.7 + hash(seed + i * 5) * 0.6);
+      const polys = [
+        { p: `${ix}% ${iy}%,${pt(a0, rr)},${pt(a1, rr)}`, d: 0.5 },
+        { p: `${pt(a0, rr)},${pt(a0, 260)},${pt(a1, 260)},${pt(a1, rr)}`, d: 1 },
+      ];
+      for (const [j, q] of polys.entries()) {
+        const s = h('div', `${cls} sh-shard${(i + j) % 3 === 0 ? ' alt' : ''}`, this.box);
+        s.innerHTML = html;
+        s.style.fontSize = fs;
+        s.style.clipPath = `polygon(${q.p})`;
+        const sp = (0.6 + hash(seed + i * 11 + j) * 0.8) * q.d;
+        this.shards.push({ el: s, vx: Math.cos(am) * sp * 1.6, vy: Math.sin(am) * sp - 0.2, vr: (hash(seed + i * 17 + j) - 0.5) * 70, ox: ix, oy: iy });
+      }
+    }
+    this.breakAt = this.clk;
   }
-  protected onTick(dt: number, t: number, a: AudioState): void {
-    const fc = this.fc;
-    fc.sync();
-    const g = fc.g;
-    const { w, h: hh } = fc;
-    g.clearRect(0, 0, w, hh);
-    this.crack *= Math.exp(-dt * 6);
-    // new word: slam in
-    const age = t - this.born;
-    const k = Math.min(1, age / 0.22);
-    const sc = 1 + (1 - k) * (1 - k) * 0.5 + a.pulse * 0.04;
-    this.drawWord(g, w, hh, this.word, sc, Math.min(1, k * 1.5));
-    // impact ring
-    if (this.crack > 0.02) {
-      g.strokeStyle = this.ctx.palette.accent;
-      g.globalAlpha = this.crack * 0.5;
-      g.lineWidth = Math.max(1, w * 0.002);
-      g.beginPath();
-      g.ellipse(w / 2, hh * 0.46, w * (0.5 - this.crack * 0.2), hh * (0.32 - this.crack * 0.12), 0, 0, 6.283);
-      g.stroke();
-      g.globalAlpha = 1;
+  protected onTick(): void {
+    const age = this.wordAge();
+    const amt = Math.min(1, this.amt);
+    if (this.cur) {
+      // slam: drops in from big, lands with a short settle
+      const k = age / 0.22;
+      const s = k < 1 ? 1 + (1 - E.inQuad(k)) * 0.55 * amt : 1 + Math.sin(Math.min(1, (age - 0.22) / 0.25) * Math.PI) * -0.025 * amt;
+      const pul = 1 + this.hit * 0.02;
+      this.cur.style.transform = `scale(${(s * pul).toFixed(4)})`;
+      this.cur.style.opacity = String(Math.min(1, k * 6));
+      if (this.shadow) {
+        const d = Math.min(1, age / 0.3);
+        const off = 0.06 * E.outBack(d);
+        this.shadow.style.transform = `translate(${off.toFixed(3)}em,${off.toFixed(3)}em) scale(${(s * pul).toFixed(4)})`;
+        this.shadow.style.opacity = String(Math.min(1, k * 6));
+      }
     }
-    // shards
-    const out: Shard[] = [];
-    for (const s of this.shards) {
-      s.life += dt;
-      if (s.life > 1.6) continue;
-      s.vy += hh * 1.6 * dt;
-      s.x += s.vx * dt;
-      s.y += s.vy * dt;
-      s.r += s.vr * dt;
-      out.push(s);
-      g.save();
-      g.globalAlpha = Math.max(0, 1 - s.life / 1.6);
-      g.translate(s.cx + s.x, s.cy + s.y);
-      g.rotate(s.r);
-      g.translate(-s.cx, -s.cy);
-      g.beginPath();
-      g.moveTo(s.pts[0], s.pts[1]);
-      g.lineTo(s.pts[2], s.pts[3]);
-      g.lineTo(s.pts[4], s.pts[5]);
-      g.closePath();
-      g.clip();
-      g.drawImage(s.src, 0, 0);
-      g.strokeStyle = this.ctx.palette.accent;
-      g.globalAlpha *= 0.6;
-      g.lineWidth = Math.max(1, w * 0.0012);
-      g.stroke();
-      g.restore();
+    // camera jolt on impact (position only, never brightness)
+    const j = age < 0.4 ? Math.exp(-age * 12) * Math.sin(age * 70) * (this.calm ? 0.5 : 1) * amt : 0;
+    this.shake.style.transform = j ? `translate(${(j * 0.8).toFixed(3)}%,${(j * 0.5).toFixed(3)}%)` : '';
+    if (this.shards.length) {
+      const t = this.clk - this.breakAt;
+      if (t > 0.8) {
+        for (const s of this.shards) s.el.remove();
+        this.shards = [];
+      } else {
+        const op = String(1 - E.inQuad(t / 0.8));
+        for (const s of this.shards) {
+          const x = s.vx * t * 70;
+          const y = s.vy * t * 70 + 90 * t * t;
+          s.el.style.transform = `translate(calc(${x.toFixed(2)}*var(--u)),calc(${y.toFixed(2)}*var(--u))) rotate(${(s.vr * t).toFixed(1)}deg) scale(${(1 + t * 0.35).toFixed(3)})`;
+          s.el.style.transformOrigin = `${s.ox}% ${s.oy}%`;
+          s.el.style.opacity = op;
+        }
+      }
     }
-    this.shards = out;
   }
 }
 
 export const shatter = def(
-  { id: 'shatter', name: 'Shatter', vibes: ['hype'], description: 'Each new word smashes the last one into flying glass shards.', swatch: ['#101114', '#f5f7fb', '#38e8ff'] },
+  { id: 'shatter', name: 'Shatter', vibes: ['hype'], description: 'One huge word slams in; when the next lands, the old one breaks into shards.', swatch: ['#ff2a2a', '#fff6ee', '#14080a'] },
   Shatter,
 );

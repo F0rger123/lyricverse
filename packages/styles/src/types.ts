@@ -70,6 +70,12 @@ export interface StyleContext {
   preview: boolean;
   /** Show the upcoming line where the style supports it (default true). */
   showNextLine?: boolean;
+  /**
+   * Photosensitive-safe mode (the app default, treat undefined as true). When on, styles must not do
+   * full-screen flashes, strobing, white/brightness bursts, rapid color inversion or flicker:
+   * beat hits become gentle scale/position/weight pulses. When off, flashes stay tasteful and rare.
+   */
+  calmFlashes?: boolean;
 }
 
 export interface StyleInstance {
@@ -108,6 +114,8 @@ export interface StageOptions {
   preview?: boolean;
   /** Show the upcoming line where the style supports it. Default true. */
   showNextLine?: boolean;
+  /** Photosensitive-safe: no flashes or strobing anywhere (stage fx included). Default true. */
+  calmFlashes?: boolean;
 }
 
 /** The full display: background, style, particles, glow, effects, transitions. */

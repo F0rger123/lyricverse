@@ -1,9 +1,10 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_PORT } from '@lyricverse/shared';
-import { enterDemo, link, setState, useApp } from '../lib/store';
+import { enterDemo, getState, link, setState, useApp } from '../lib/store';
 import { haptic } from '../lib/haptics';
 import { findPcs, type FoundPc } from '../lib/discovery';
-import { IconBack, IconEye, IconKey, IconPc, IconSearch } from '../components/icons';
+import { closeScanner, openAppSettings, openScanner, type ScanProblem } from '../lib/scanner';
+import { IconBack, IconEye, IconKey, IconPc, IconScan, IconSearch } from '../components/icons';
 
 function FakeQr() {
   const cells = useMemo(() => {
@@ -167,6 +168,26 @@ export function PairScreen() {
   const [scanned, setScanned] = useState(false);
   const [sheet, setSheet] = useState<{ host: string; name?: string } | null>(null);
   const abort = useRef<AbortController | null>(null);
+  const [camProblem, setCamProblem] = useState<ScanProblem>(null);
+  useEffect(() => {
+    const openPin = () => setSheet({ host: getState().pc?.host ?? '' });
+    window.addEventListener('lv-open-pin', openPin);
+    return () => {
+      window.removeEventListener('lv-open-pin', openPin);
+      if (getState().scanning) void closeScanner();
+    };
+  }, []);
+
+  const startScan = async () => {
+    haptic.medium();
+    abort.current?.abort();
+    setCamProblem(null);
+    const p = await openScanner(() => window.dispatchEvent(new Event('lv-bad-code')));
+    if (p) {
+      haptic.error();
+      setCamProblem(p);
+    }
+  };
 
   const scan = async () => {
     if (scanning) {
@@ -234,7 +255,7 @@ export function PairScreen() {
 
       {s.status === 'bad-pin' && <div className="msg bad">Your PC has a new PIN. Pair again to keep going.</div>}
 
-      <section className="card">
+      <section className="card scan-card">
         <ol className="steps">
           <li>
             <span>
@@ -243,10 +264,32 @@ export function PairScreen() {
           </li>
           <li>
             <span>
-              Point your phone's <b>camera</b> at the QR code. Tap the link and this app connects by itself.
+              Tap <b>Scan the code</b> and point this phone at the QR code. It connects by itself.
             </span>
           </li>
         </ol>
+        <button type="button" className="btn block" style={{ marginTop: 14 }} onClick={startScan}>
+          <IconScan size={20} />
+          Scan the code
+        </button>
+        {camProblem === 'denied' && (
+          <div className="msg bad" style={{ marginTop: 12 }}>
+            Lyricverse needs the camera only to read the QR code. Allow it in Settings, or type the PIN instead.
+            <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+              <button type="button" className="btn small" onClick={() => void openAppSettings()}>
+                Open settings
+              </button>
+              <button type="button" className="btn small ghost" onClick={() => setSheet({ host: s.pc?.host ?? '' })}>
+                Type a PIN
+              </button>
+            </div>
+          </div>
+        )}
+        {(camProblem === 'unsupported' || camProblem === 'error') && (
+          <div className="msg bad" style={{ marginTop: 12 }}>
+            The camera didn't start on this phone. Use <b>Find my PC</b> or type the PIN below.
+          </div>
+        )}
       </section>
 
       <section className="card">

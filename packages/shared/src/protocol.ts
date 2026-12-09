@@ -39,6 +39,51 @@ export interface LyricSnapshot {
   hasLyrics: boolean;
 }
 
+/** Spotify account link (optional; needs the owner's Spotify Client ID in PC settings). */
+export interface SpotifyStatus {
+  /** A Client ID has been entered on the PC. */
+  configured: boolean;
+  connected: boolean;
+  user: string | null;
+  /** Playing specific songs/playlists through the Web API needs Premium. */
+  premium: boolean;
+  shuffle: boolean;
+  repeat: 'off' | 'track' | 'context';
+  /** Whether the current track is in Liked Songs, null if unknown. */
+  liked: boolean | null;
+}
+
+export type LibRequest =
+  | { kind: 'home' }
+  | { kind: 'playlists'; offset?: number }
+  | { kind: 'playlist'; id: string; offset?: number }
+  | { kind: 'album'; id: string }
+  | { kind: 'liked'; offset?: number }
+  | { kind: 'recent' }
+  | { kind: 'queue' }
+  | { kind: 'search'; q: string };
+
+export interface LibItem {
+  /** spotify:track:..., spotify:playlist:..., spotify:album:..., spotify:artist:... */
+  uri: string;
+  kind: 'track' | 'playlist' | 'album' | 'artist';
+  id: string;
+  name: string;
+  /** Artist names, owner, or track count. */
+  sub: string;
+  imageUrl: string | null;
+  durationMs?: number;
+}
+
+export interface LibResult {
+  title: string;
+  items: LibItem[];
+  /** Offset for the next page, null when done. */
+  next: number | null;
+  /** For a playlist/album page: its context URI, to play a track within it. */
+  contextUri?: string;
+}
+
 export type FxKind = 'flash' | 'freeze' | 'unfreeze' | 'burst' | 'shake' | 'blackout';
 
 export type PhoneToPc =
@@ -53,7 +98,16 @@ export type PhoneToPc =
   | { t: 'fx'; fx: FxKind; x?: number; y?: number }
   | { t: 'preset'; action: 'apply' | 'save' | 'delete'; id?: string; name?: string }
   | { t: 'identify' }
-  | { t: 'ping' };
+  | { t: 'ping' }
+  // Spotify (handled by Rust directly). `rid` is echoed back on the reply.
+  | { t: 'lib'; rid: string; req: LibRequest }
+  | { t: 'play'; uri: string; contextUri?: string }
+  | { t: 'queueAdd'; uri: string }
+  | { t: 'shuffle'; on: boolean }
+  | { t: 'repeat'; mode: 'off' | 'track' | 'context' }
+  | { t: 'like'; on: boolean }
+  /** Nudge lyric timing from the phone: "words are late" = negative. */
+  | { t: 'syncNudge'; deltaMs: number };
 
 export type PcToPhone =
   | { t: 'welcome'; pcName: string; version: string; styles: StyleInfo[] }
@@ -64,7 +118,9 @@ export type PcToPhone =
   | { t: 'volume'; volume: VolumeState }
   | { t: 'settings'; settings: Settings }
   | { t: 'error'; code: 'bad-pin' | 'protocol' | 'other'; message: string }
-  | { t: 'pong' };
+  | { t: 'pong' }
+  | { t: 'spotify'; status: SpotifyStatus }
+  | { t: 'lib'; rid: string; result: LibResult | null; error?: string };
 
 /** Parse lyricverse://pair?h=..&p=..&k=..&n=.. */
 export function parsePairLink(url: string): { host: string; port: number; pin: string; name: string } | null {

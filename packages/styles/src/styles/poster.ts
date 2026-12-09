@@ -1,63 +1,79 @@
+/**
+ * Poster: the approved mockup's gig poster. One word at a time, huge, on a flat saturated field.
+ * The previous word steps up and turns to outline; the new word's letters drop in one by one.
+ */
 import { Base, def, type Changed } from '../base';
 import type { StyleContext } from '../types';
 import { esc, fitText, FONT, h } from '../util';
+import { credit, letters } from './common';
 
 const CSS = `
-.lv-poster{perspective:calc(120*var(--u))}
-.lv-poster .pz-tex{position:absolute;inset:0;background:radial-gradient(120% 80% at 80% 10%,color-mix(in oklab,var(--fg) 10%,transparent),transparent 60%),radial-gradient(90% 70% at 0% 100%,color-mix(in oklab,var(--ac) 22%,transparent),transparent 60%)}
-.lv-poster .pz-lines{position:absolute;left:5%;right:5%;top:9%;bottom:13%;display:flex;flex-direction:column;justify-content:center;transform-style:preserve-3d;
-  transform:rotateX(calc(var(--pulse)*-4deg)) rotate(calc(var(--pulse)*-1.2deg)) scale(calc(1 + var(--pulse)*.03));
-  font-family:var(--lv-font,${FONT.display});font-style:italic;font-weight:900;font-variation-settings:"opsz" 144,"SOFT" 30,"WONK" 1;line-height:.82;letter-spacing:-.045em;color:var(--fg)}
-.lv-poster .ln{display:block;white-space:nowrap;width:max-content;max-width:none;transform-origin:0 80%;padding-right:.08em}
-.lv-poster .ln+.ln{margin-left:14%}
-.lv-poster .ln.old{color:transparent;-webkit-text-stroke:calc(.38*var(--u)) var(--fg);opacity:.9;transform:translateZ(calc(-14*var(--u))) translateY(-2%);transition:transform .5s cubic-bezier(.2,.8,.2,1),opacity .5s}
-.lv-poster .ln.new{animation:pzPop .42s cubic-bezier(.2,1.6,.4,1) both}
-.lv-poster .ln.cur{text-shadow:calc(.5*var(--u)) calc(.6*var(--u)) 0 color-mix(in oklab,var(--ac) 85%,transparent)}
-@keyframes pzPop{from{transform:translateY(12%) translateZ(calc(20*var(--u))) scale(1.14) rotate(-3deg);opacity:0;filter:blur(calc(.6*var(--u)))}to{transform:none;opacity:1;filter:none}}
-.lv-poster .pz-meta{position:absolute;left:3.2%;bottom:4%;display:flex;gap:calc(1*var(--u));align-items:center;font-family:${FONT.grotesk};font-weight:600;font-size:calc(1.25*var(--u));color:var(--fg);letter-spacing:.02em}
-.lv-poster .pz-meta i{display:block;width:calc(2.2*var(--u));height:calc(2.2*var(--u));border-radius:calc(.3*var(--u));background:var(--ac);transform:rotate(calc(var(--pulse)*45deg))}
-.lv-poster .pz-badge{position:absolute;right:4%;top:6%;width:calc(13*var(--u));height:calc(13*var(--u));animation:pzSpin calc(24s / var(--m)) linear infinite}
-.lv-poster .pz-badge circle{fill:var(--ac)}
-.lv-poster .pz-badge text{fill:var(--bg);font-family:${FONT.mono};font-size:11px;letter-spacing:2.5px;font-weight:700;text-transform:uppercase}
-.lv-poster .pz-num{position:absolute;right:4%;bottom:3%;font-family:${FONT.mono};font-size:calc(1.2*var(--u));color:var(--fg);opacity:.7;letter-spacing:.2em}
-@keyframes pzSpin{to{transform:rotate(360deg)}}
+.lv-poster{background:var(--bg);color:var(--fg)}
+.lv-poster .pz-box{position:absolute;left:5%;right:5%;top:7%;bottom:13%;display:flex;flex-direction:column;justify-content:center;
+  transform:rotate(calc(var(--pulse)*-.8deg)) scale(calc(1 + var(--pulse)*.022));transform-origin:30% 60%;
+  font-family:var(--lv-font,${FONT.display});font-style:italic;font-weight:900;font-variation-settings:"opsz" 144,"SOFT" 30,"WONK" 1;line-height:.8;letter-spacing:-.045em}
+.lv-poster .ln{display:block;white-space:nowrap;width:max-content;padding:0 .1em .06em 0}
+.lv-poster .ln.old{color:transparent;-webkit-text-stroke:calc(.32*var(--u)) var(--fg);margin-bottom:.04em;animation:pzUp .5s cubic-bezier(.2,.9,.2,1) both}
+.lv-poster .ln.cur{margin-left:12%;color:var(--fg);text-shadow:.045em .05em 0 var(--ac)}
+.lv-poster .ln.solo{margin-left:0}
+.lv-poster .ch{display:inline-block;transform-origin:50% 90%}
+.lv-poster .ln.new .ch{animation:pzDrop .55s cubic-bezier(.2,1.55,.35,1) both;animation-delay:calc(var(--i)*28ms)}
+@keyframes pzDrop{from{transform:translateY(-70%) rotate(-14deg) scale(1.25);opacity:0}35%{opacity:1}to{transform:none;opacity:1}}
+@keyframes pzUp{from{transform:translate(8%,60%) scale(1.35)}to{transform:none}}
+.lv-poster .pz-title .ln{margin-left:0}
+.lv-poster .pz-title .ln:nth-child(even){margin-left:10%}
+.lv-poster .pz-title .ch{animation:pzDrop .8s cubic-bezier(.2,1.4,.35,1) both;animation-delay:calc(var(--i)*40ms + var(--d,0ms))}
+.lv-poster .pz-cred{position:absolute;left:5%;bottom:5%;font-family:${FONT.grotesk};font-weight:700;font-size:calc(1.35*var(--u));letter-spacing:.01em;color:var(--fg)}
+.lv-poster .pz-cred i{font-style:normal;color:var(--ac)}
+.lv-preview.lv-poster .pz-cred{display:none}
 `;
 
 class Poster extends Base {
-  lines: HTMLElement;
-  meta: HTMLElement;
-  badge: HTMLElement;
-  num: HTMLElement;
+  box: HTMLElement;
+  cred: HTMLElement;
   constructor(root: HTMLElement, ctx: StyleContext) {
     super(root, ctx, 'poster', CSS);
-    h('div', 'pz-tex lv-bgx', this.el);
-    this.badge = h('div', 'pz-badge', this.el);
-    this.lines = h('div', 'pz-lines', this.el);
-    this.meta = h('div', 'pz-meta', this.el);
-    this.num = h('div', 'pz-num', this.el);
+    this.box = h('div', 'pz-box', this.el);
+    this.cred = h('div', 'pz-cred', this.el);
   }
+
   render(c: Changed): void {
     const m = this.model();
+    this.cred.innerHTML = credit(m.title, m.artist);
+    const box = this.box;
+    if (m.mode === 'title') {
+      // Calm title card: the whole song title stacked, set once.
+      const sig = `t|${m.title}`;
+      if (box.dataset.sig !== sig) {
+        box.dataset.sig = sig;
+        box.className = 'pz-box pz-title';
+        const half = Math.ceil(m.words.length / 2);
+        const ws = m.words.length > 3 ? [m.words.slice(0, half).join(' '), m.words.slice(half).join(' ')] : m.words;
+        box.innerHTML = ws.map((w, j) => `<span class="ln kin" style="--d:${j * 160}ms">${letters(w)}</span>`).join('');
+      }
+      const n = box.children.length;
+      [...box.children].forEach((ln) => fitText(ln as HTMLElement, { max: 24, min: 3, box, w: 0.86, h: 0.92 / n }));
+      return;
+    }
+    box.className = 'pz-box';
     const wi = Math.max(0, m.wi);
-    const shown = m.words.slice(0, wi + 1).slice(-2);
-    if (c.word || c.line || !this.lines.children.length) {
-      this.lines.innerHTML = shown.map((w, j) => `<span class="ln ${j === shown.length - 1 ? 'cur' + (c.word ? ' new' : '') : 'old'}">${esc(w)}</span>`).join('');
+    const sig = `${m.li}|${wi}`;
+    if (box.dataset.sig !== sig || c.line) {
+      const fresh = box.dataset.sig !== sig;
+      box.dataset.sig = sig;
+      const cur = m.words[wi] ?? '';
+      const prev = wi > 0 ? m.words[wi - 1] : '';
+      box.innerHTML = (prev ? `<span class="ln old">${esc(prev)}</span>` : '') + `<span class="ln cur kin${prev ? '' : ' solo'}${fresh ? ' new' : ''}">${letters(cur)}</span>`;
     }
-    const box = this.lines;
-    [...box.children].forEach((ln, j) => fitText(ln as HTMLElement, { max: 25, min: 4, box, w: j === 1 ? 0.84 : 1, h: 0.5 }));
-    this.meta.innerHTML = `<i></i>${esc(m.title)}${m.artist ? ', ' + esc(m.artist) : ''}`;
-    const badgeTxt = (m.mode === 'title' ? m.tag || 'Now playing' : m.artist || m.title).toUpperCase();
-    if (this.badge.dataset.t !== badgeTxt) {
-      this.badge.dataset.t = badgeTxt;
-      const unit = `${badgeTxt.slice(0, 28)} • `;
-      const rep = unit.repeat(Math.max(1, Math.floor(34 / unit.length)));
-      this.badge.innerHTML = `<svg viewBox="0 0 120 120"><defs><path id="pzc${this.uid}" d="M60,60 m-44,0 a44,44 0 1,1 88,0 a44,44 0 1,1 -88,0"/></defs><circle cx="60" cy="60" r="58"/><text><textPath href="#pzc${this.uid}" textLength="274" lengthAdjust="spacing">${esc(rep)}</textPath></text></svg>`;
-    }
-    this.num.textContent = m.mode === 'lyric' ? `${String(m.li + 1).padStart(2, '0')} / ${String(this.frame.lines.length).padStart(2, '0')}` : m.tag.toUpperCase();
+    const [a, b] = box.children as unknown as HTMLElement[];
+    if (b) {
+      fitText(a, { max: 13, min: 3, box, w: 0.7, h: 0.3 });
+      fitText(b, { max: 26, min: 4, box, w: 0.86, h: 0.62 });
+    } else if (a) fitText(a, { max: 28, min: 4, box, w: 0.92, h: 0.8 });
   }
 }
 
 export const poster = def(
-  { id: 'poster', name: 'Poster', vibes: ['hype'], description: 'Two words at a time, stacked and huge. The older word turns to outline.', swatch: ['#d4f04c', '#5a1fd1', '#ff4fa3'] },
+  { id: 'poster', name: 'Poster', vibes: ['hype'], description: 'One huge word at a time on a flat field. The last word steps up and turns to outline.', swatch: ['#d4f04c', '#5a1fd1', '#ff4fa3'] },
   Poster,
 );

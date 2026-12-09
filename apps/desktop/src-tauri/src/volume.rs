@@ -168,7 +168,7 @@ mod win {
                     if std::env::var_os("LYRICVERSE_DEBUG_AUDIO").is_some() {
                         eprintln!("audio session pid={pid} exe={name} want={exes:?}");
                     }
-                    if !exes.iter().any(|e| *e == name) {
+                    if !exes.contains(&name) {
                         continue;
                     }
                     let Ok(sv) = ctl.cast::<ISimpleAudioVolume>() else { continue };
@@ -211,7 +211,7 @@ mod win {
                 ctx = Ctx::new();
             }
             let Some(c) = ctx.as_mut() else { continue };
-            if ticks % 240 == 0 {
+            if ticks.is_multiple_of(240) {
                 c.pid_names.clear(); // pids get reused; refresh every minute
             }
             let Some((ep, sm)) = c.endpoint() else {

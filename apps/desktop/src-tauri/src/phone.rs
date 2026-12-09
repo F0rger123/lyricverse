@@ -2,7 +2,8 @@
 //! GET /hello -> {app, pcName, version, protocol}; /ws speaks packages/shared/src/protocol.ts.
 
 use crate::media::MediaHandle;
-use crate::types::{Emitter, PairingInfo, PhoneClient};
+use crate::spotify::Spotify;
+use crate::types::{Emitter, LibRequest, PairingInfo, PhoneClient};
 use crate::volume::VolumeHandle;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
@@ -38,6 +39,7 @@ pub struct Hub {
     emit: Emitter,
     media: MediaHandle,
     volume: VolumeHandle,
+    spotify: Spotify,
 }
 
 fn random_pin() -> String {
@@ -116,7 +118,7 @@ pub fn lan_ips() -> Vec<String> {
 }
 
 impl Hub {
-    pub fn new(config_dir: PathBuf, version: String, emit: Emitter, media: MediaHandle, volume: VolumeHandle) -> Arc<Self> {
+    pub fn new(config_dir: PathBuf, version: String, emit: Emitter, media: MediaHandle, volume: VolumeHandle, spotify: Spotify) -> Arc<Self> {
         let pairing_file = config_dir.join("pairing.json");
         let pin = load_or_create_pin(&pairing_file);
         Arc::new(Hub {
@@ -129,6 +131,7 @@ impl Hub {
             emit,
             media,
             volume,
+            spotify,
         })
     }
 
@@ -258,6 +261,15 @@ async fn handle_socket(hub: Arc<Hub>, socket: WebSocket) {
     let (tx, mut rx) = mpsc::unbounded_channel::<String>();
     hub.clients.lock().insert(id, Client { device: device.clone(), tx: tx.clone() });
     (hub.emit)("phone:connected", json!({ "clientId": id, "device": device }));
+    // Spotify link state, sent shortly after so it lands after the UI's welcome/state.
+    {
+        let tx = tx.clone();
+        let st = hub.spotify.status();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            let _ = tx.send(json!({ "t": "spotify", "status": st }).to_string());
+        });
+    }
 
     let mut writer = tokio::spawn(async move {
         while let Some(msg) = rx.recv().await {
@@ -321,6 +333,46 @@ async fn handle_msg(hub: &Arc<Hub>, id: u32, tx: &mpsc::UnboundedSender<String>,
                 hub.volume.mute(m, &target);
             }
         }
+        // Spotify: handled here, never forwarded to the UI.
+        "lib" => {
+            let rid = v.get("rid").cloned().unwrap_or(Value::Null);
+            let req = v.get("req").cloned().map(serde_json::from_value::<LibRequest>);
+            let sp = hub.spotify.clone();
+            let tx = tx.clone();
+            tokio::spawn(async move {
+                let reply = match req {
+                    Some(Ok(req)) => match sp.lib(req).await {
+                        Ok(r) => json!({ "t": "lib", "rid": rid, "result": r }),
+                        Err(e) => json!({ "t": "lib", "rid": rid, "result": null, "error": e }),
+                    },
+                    _ => json!({ "t": "lib", "rid": rid, "result": null, "error": "bad library request" }),
+                };
+                let _ = tx.send(reply.to_string());
+            });
+        }
+        "play" | "queueAdd" | "shuffle" | "repeat" | "like" => {
+            let sp = hub.spotify.clone();
+            let tx = tx.clone();
+            let t = t.to_string();
+            tokio::spawn(async move {
+                let str_of = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+                let bool_of = |k: &str| v.get(k).and_then(|x| x.as_bool()).unwrap_or(false);
+                let res = match t.as_str() {
+                    "play" => {
+                        let ctx = str_of("contextUri");
+                        sp.play(&str_of("uri"), Some(ctx.as_str()).filter(|c| !c.is_empty())).await
+                    }
+                    "queueAdd" => sp.queue(&str_of("uri")).await,
+                    "shuffle" => sp.shuffle(bool_of("on")).await,
+                    "repeat" => sp.repeat(&str_of("mode")).await,
+                    _ => sp.like(bool_of("on")).await,
+                };
+                if let Err(e) = res {
+                    let _ = tx.send(err_msg("other", &e));
+                }
+            });
+        }
+        // Everything else (including syncNudge) belongs to the UI.
         _ => {
             (hub.emit)("phone:message", json!({ "clientId": id, "msg": v }));
         }

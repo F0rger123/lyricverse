@@ -99,6 +99,12 @@ export interface Settings {
   };
   /** Play the intro animation when the app opens. */
   intro: boolean;
+  /** Photosensitive-safe: no full-screen flashes or strobing; beat hits become gentle pulses. */
+  calmFlashes: boolean;
+  /** When a song has no lyrics, switch straight to a beat scene with this style id ('auto' = pick by mood). */
+  noLyricsStyle: string;
+  /** Install app updates by themselves (PC restarts into the new version when no music is playing). */
+  autoUpdate: boolean;
   presets: Preset[];
 }
 
@@ -108,8 +114,8 @@ export const DEFAULT_LOOK: LookSettings = {
   customPalette: ['#150c2c', '#f3efff', '#d4f04c'],
   motion: 1,
   beatReact: 1,
-  particles: 0.35,
-  particleType: 'dust',
+  particles: 0,
+  particleType: 'none',
   background: 'style',
   textScale: 1,
   uppercase: false,
@@ -119,8 +125,8 @@ export const DEFAULT_LOOK: LookSettings = {
 
 export const DEFAULT_GLOW: GlowSettings = {
   enabled: true,
-  brightness: 0.75,
-  width: 0.55,
+  brightness: 0.45,
+  width: 0.3,
   speed: 0.45,
   blur: 0.7,
   balance: 0,
@@ -141,6 +147,9 @@ export const DEFAULT_SETTINGS: Settings = {
   volumeTarget: 'master',
   phone: { beatHaptics: false, hapticStrength: 0.8 },
   intro: true,
+  calmFlashes: true,
+  noLyricsStyle: 'auto',
+  autoUpdate: true,
   presets: [],
 };
 

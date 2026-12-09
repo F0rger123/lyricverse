@@ -24,18 +24,41 @@ import {
   type PcToPhone,
   type PhoneToPc,
   type Preset,
+  type SpotifyStatus,
   type StyleInfo,
 } from '@lyricverse/shared';
 import { api, on } from './backend';
 import { getState, setState, subscribe, toast, type AppState } from './store';
 import { scheduleSave, updateSettings } from './settings';
-import { MoodMeter, pickStyle, stepStyle } from './mood';
+import { MoodMeter, pickNoLyricsStyle, pickStyle, stepStyle } from './mood';
 import { applyWindow, listMonitors } from './windowCtl';
 
 type AudioListener = (a: AudioFrame) => void;
 type FrameListener = (f: LyricFrame) => void;
 
 const EMPTY_SNAPSHOT: LyricSnapshot = { line: null, word: -1, next: null, hasLyrics: false };
+
+/**
+ * Words are shown this much ahead of the song clock. Line entrances take a moment to become
+ * readable (fade/slide in), so starting them a touch early makes them land on the voice.
+ */
+const DISPLAY_LEAD_MS = 120;
+/** Small position corrections from the player are blended in over this long instead of jumping. */
+const SLEW_MS = 600;
+/** Larger differences than this are a real seek and jump straight away. */
+const SLEW_MAX_MS = 350;
+/** If lyrics take longer than this to arrive, show the beat scene meanwhile. */
+const LYRICS_WAIT_MS = 2500;
+export const OFFSET_LIMIT_MS = 3000;
+
+/** Song clock, interpolated locally with performance.now() between player updates. */
+interface Clock {
+  pos: number;
+  at: number;
+  playing: boolean;
+  slew: number;
+  key: string;
+}
 
 class Engine {
   stage: Stage | null = null;
@@ -61,6 +84,16 @@ class Engine {
   private started = false;
   private shownStyle = '';
   private albumKey = '';
+  private clock: Clock = { pos: 0, at: 0, playing: false, slew: 0, key: '' };
+  /** Beat-scene style picked for the current song (no lyrics / still loading). */
+  private beatPick = '';
+  private beatPickByMood = false;
+  private beatOverride = false;
+  private autoChanging = false;
+  private loadingLong = false;
+  private loadingTimer: ReturnType<typeof setTimeout> | null = null;
+  private trackStartedAt = 0;
+  private lastMood: { hype: boolean; chill: boolean } | null = null;
 
   /** Start listening to the backend. Call once after settings are loaded. */
   async start() {
@@ -84,6 +117,7 @@ class Engine {
       on('phone:connected', (c) => void this.onPhoneConnected(c.clientId, c.device)),
       on('phone:disconnected', (c) => this.onPhoneDisconnected(c.clientId)),
       on('phone:message', (m) => this.onPhoneMessage(m.clientId, m.msg)),
+      on('spotify:status', (st) => setSpotify(st)),
     ]);
     this.unsubs.push(...offs);
 
@@ -94,6 +128,7 @@ class Engine {
     void api.phoneClients().then((c) => setState({ phones: c }), () => {});
     void listMonitors().then((m) => setState({ monitors: m }));
     void api.mediaCurrent().then((np) => this.onMedia(np), () => this.onMedia(null));
+    this.refreshSpotify();
 
     const s = getState();
     void applyWindow(s.settings.window, this.ignoreCursor(s));
@@ -119,6 +154,8 @@ class Engine {
         styleId: this.shownStyle,
         albumColors: np?.palette ?? [],
         artDataUrl: np?.artDataUrl ?? null,
+        showNextLine: s.settings.lyrics.showNextLine,
+        calmFlashes: s.settings.calmFlashes,
       });
       this.stage.setLyrics(this.lastFrame);
     } catch (e) {
@@ -151,7 +188,48 @@ class Engine {
   }
 
   effectiveStyle(s: AppState): string {
-    return s.np ? s.settings.styleId : this.idleStyle();
+    if (!s.np) return this.idleStyle();
+    if (s.beatMode && !this.beatOverride && this.beatPick) return this.beatPick;
+    return s.settings.styleId;
+  }
+
+  /** True while the current song should show a beat scene instead of lyrics. */
+  private wantBeatMode(s: AppState): boolean {
+    if (!s.np) return false;
+    switch (s.lyricStatus) {
+      case 'none':
+      case 'instrumental':
+      case 'error':
+        return true;
+      case 'loading':
+        // Keep a beat scene that is already up (back-to-back songs without words), or switch to one if lyrics are slow.
+        return s.beatMode || this.loadingLong;
+      default:
+        return false;
+    }
+  }
+
+  private syncBeatMode() {
+    const s = getState();
+    const want = this.wantBeatMode(s);
+    if (want && (!this.beatPick || !s.beatMode)) this.chooseBeatStyle();
+    if (want !== s.beatMode) setState({ beatMode: want });
+    else this.syncStageStyle();
+  }
+
+  /** Pick the beat-only style for songs without lyrics (settings.noLyricsStyle, 'auto' = by mood). */
+  private chooseBeatStyle() {
+    const s = getState().settings;
+    const mood = this.mood.ready ? { hype: this.mood.hype, chill: this.mood.chill } : this.lastMood;
+    this.beatPickByMood = this.mood.ready;
+    // The chosen lyric style is already a beat scene: keep it.
+    const own = this.styles.find((x) => x.id === s.styleId);
+    if (s.noLyricsStyle === 'auto' && own?.vibes.includes('none')) {
+      this.beatPick = own.id;
+      this.beatPickByMood = true;
+      return;
+    }
+    this.beatPick = pickNoLyricsStyle(s.noLyricsStyle, this.styles, mood) ?? s.styleId;
   }
 
   private shownIdle: boolean | null = null;
@@ -171,6 +249,23 @@ class Engine {
   setStyle(id: string) {
     if (!this.styles.some((s) => s.id === id)) return;
     updateSettings({ styleId: id });
+  }
+
+  /** Move lyric timing: positive = words later. Used by [ ], the Lyrics tab and the phone. */
+  nudgeOffset(deltaMs: number) {
+    const cur = getState().settings.lyrics.offsetMs;
+    const next = Math.max(-OFFSET_LIMIT_MS, Math.min(OFFSET_LIMIT_MS, Math.round(cur + deltaMs)));
+    if (next !== cur) updateSettings({ lyrics: { offsetMs: next } });
+    return next;
+  }
+
+  refreshSpotify() {
+    api.spotifyStatus().then(
+      (st) => setSpotify(st),
+      () => {
+        /* older backend without Spotify support: leave null */
+      },
+    );
   }
 
   step(dir: 1 | -1) {
@@ -194,7 +289,14 @@ class Engine {
       if (n.settingsLoaded) scheduleSave(a);
       if (a.look !== b.look) this.stage?.setOptions({ look: this.stageLook(n) });
       if (a.glow !== b.glow) this.stage?.setOptions({ glow: a.glow });
-      if (a.styleId !== b.styleId) this.lastStyleChange = Date.now();
+      if (a.calmFlashes !== b.calmFlashes) this.stage?.setOptions({ calmFlashes: a.calmFlashes });
+      if (a.lyrics.showNextLine !== b.lyrics.showNextLine) this.stage?.setOptions({ showNextLine: a.lyrics.showNextLine });
+      if (a.styleId !== b.styleId) {
+        this.lastStyleChange = Date.now();
+        // Picking a style by hand during a beat scene shows that style right away.
+        if (n.beatMode && !this.autoChanging) this.beatOverride = true;
+      }
+      if (a.noLyricsStyle !== b.noLyricsStyle && n.beatMode) this.chooseBeatStyle();
       this.syncStageStyle();
       if (a.window !== b.window && JSON.stringify(a.window) !== JSON.stringify(b.window)) {
         void applyWindow(a.window, this.ignoreCursor(n));
@@ -203,6 +305,10 @@ class Engine {
       this.queueSettingsBroadcast();
     }
     if (n.panel !== p.panel) void applyWindow(n.settings.window, this.ignoreCursor(n));
+    if (n.beatMode !== p.beatMode || n.lyricStatus !== p.lyricStatus) {
+      if (n.lyricStatus !== p.lyricStatus) this.syncBeatMode();
+      if (n.beatMode !== p.beatMode) this.syncStageStyle();
+    }
   }
 
   private queueSettingsBroadcast() {
@@ -214,6 +320,7 @@ class Engine {
 
   private onMedia(np: NowPlaying | null) {
     const prev = getState().np;
+    this.syncClock(np);
     setState({ np });
     this.broadcast({ t: 'np', nowPlaying: np });
 
@@ -223,7 +330,7 @@ class Engine {
         this.lines = [];
         this.lastResult = null;
         this.fetchToken++;
-        setState({ lyricStatus: 'idle', lyric: EMPTY_SNAPSHOT });
+        setState({ lyricStatus: 'idle', lyric: EMPTY_SNAPSHOT, beatMode: false });
         this.pushFrame(true);
       }
       this.syncStageStyle();
@@ -261,8 +368,21 @@ class Engine {
     this.lastResult = null;
     this.lineIndex = -2;
     this.wordIndex = -2;
+    if (this.mood.ready) this.lastMood = { hype: this.mood.hype, chill: this.mood.chill };
     this.mood.reset();
-    setState({ lyricStatus: 'loading', lyric: EMPTY_SNAPSHOT });
+    this.beatOverride = false;
+    this.beatPick = '';
+    this.loadingLong = false;
+    this.trackStartedAt = Date.now();
+    if (this.loadingTimer) clearTimeout(this.loadingTimer);
+    this.loadingTimer = setTimeout(() => {
+      if (getState().lyricStatus !== 'loading') return;
+      this.loadingLong = true;
+      this.syncBeatMode();
+    }, LYRICS_WAIT_MS);
+    // The new title shows at once (title scene of the current style, or the beat scene that is already up).
+    setState((s) => ({ lyricStatus: 'loading', lyric: EMPTY_SNAPSHOT, beatMode: fromIdle ? false : s.beatMode }));
+    this.syncBeatMode();
     this.pushFrame(true);
 
     const token = ++this.fetchToken;
@@ -302,28 +422,87 @@ class Engine {
 
   private autoPick() {
     const id = pickStyle(getState().settings, this.styles, this.mood);
-    if (id) this.setStyle(id);
+    if (!id) return;
+    this.autoChanging = true;
+    try {
+      this.setStyle(id);
+    } finally {
+      this.autoChanging = false;
+    }
   }
 
   private cycleTick() {
     const s = getState();
+    // A beat scene picked before the mood meter had heard the song: re-pick once it has (early in the song only).
+    if (s.beatMode && !this.beatPickByMood && !this.beatOverride && this.mood.ready && s.settings.noLyricsStyle === 'auto' && Date.now() - this.trackStartedAt < 12000) {
+      const before = this.beatPick;
+      this.chooseBeatStyle();
+      if (this.beatPick !== before) this.syncStageStyle();
+    }
     const ac = s.settings.autoCycle;
     if (!ac.enabled || ac.mode !== 'interval' || !s.np || !s.np.playing) return;
     if (Date.now() - this.lastStyleChange >= Math.max(5, ac.intervalSec) * 1000) this.autoPick();
   }
 
+  /**
+   * Re-anchor the local song clock from a player update. Uses positionMs + positionAt
+   * (epoch ms when positionMs was true); falls back to "now" when positionAt is missing.
+   * Small corrections are blended over SLEW_MS so words never jump back and forth.
+   */
+  private syncClock(np: NowPlaying | null) {
+    const now = performance.now();
+    if (!np) {
+      this.clock = { pos: 0, at: now, playing: false, slew: 0, key: '' };
+      return;
+    }
+    const wall = Date.now();
+    const at = Number(np.positionAt);
+    const age = Number.isFinite(at) && at > 0 && at <= wall + 1000 ? Math.max(0, wall - at) : 0;
+    const base = Number.isFinite(np.positionMs) ? np.positionMs : 0;
+    const target = np.playing ? base + age : base;
+    const key = `${np.title}\u0001${np.artist}`;
+    const c = this.clock;
+    const cur = this.clockPos(now);
+    const drift = target - cur;
+    if (np.playing && c.playing && c.key === key && Math.abs(drift) < SLEW_MAX_MS) {
+      this.clock = { pos: cur, at: now, playing: true, slew: drift, key };
+    } else {
+      this.clock = { pos: target, at: now, playing: np.playing, slew: 0, key };
+    }
+  }
+
+  private clockPos(now = performance.now()): number {
+    const c = this.clock;
+    if (!c.playing) return c.pos;
+    const el = now - c.at;
+    return c.pos + el + c.slew * Math.min(1, el / SLEW_MS);
+  }
+
+  /** Where the song is right now (ms), for the seek bar. */
+  songPositionMs(): number {
+    const np = getState().np;
+    if (!np) return 0;
+    const p = Math.max(0, this.clockPos());
+    return np.durationMs > 0 ? Math.min(p, np.durationMs) : p;
+  }
+
+  /** Position used for lyrics: song clock + display lead - user offset. */
   positionMs(): number {
     const np = getState().np;
     if (!np) return 0;
-    const raw = np.playing ? np.positionMs + (Date.now() - np.positionAt) : np.positionMs;
     // Positive offset shows words later (see LyricsSettings.offsetMs).
-    const pos = raw - getState().settings.lyrics.offsetMs;
+    const pos = this.clockPos() + DISPLAY_LEAD_MS - getState().settings.lyrics.offsetMs;
     return Math.max(0, np.durationMs > 0 ? Math.min(pos, np.durationMs) : pos);
   }
 
   private frameTick() {
-    if (!this.lines.length || !getState().np) return;
+    if (!getState().np) return;
     const pos = this.positionMs();
+    if (!this.lines.length) {
+      // Title / beat scenes still show the song time.
+      this.pushFrame(false, pos);
+      return;
+    }
     let li = -1;
     let wi = -1;
     try {
@@ -341,6 +520,10 @@ class Engine {
       const snap = this.snapshot();
       setState({ lyric: snap });
       if (lineChanged || wi >= 0) this.broadcast({ t: 'lyric', lyric: snap });
+    } else {
+      // Same word: still hand the styles a fresh position every frame so word sweeps and
+      // progress bars follow the real clock (they otherwise extrapolate on their own and drift).
+      this.pushFrame(false, pos);
     }
   }
 
@@ -447,6 +630,7 @@ class Engine {
         settings: cur.settings,
         lyric: cur.lyric,
       } satisfies PcToPhone);
+      if (cur.spotify) await api.phoneSend(clientId, { t: 'spotify', status: cur.spotify } satisfies PcToPhone);
     } catch (e) {
       console.warn('phone welcome failed', e);
     }
@@ -477,6 +661,12 @@ class Engine {
         else if (msg.action === 'save') this.savePreset(msg.name ?? '');
         else if (msg.action === 'delete' && msg.id) this.deletePreset(msg.id);
         break;
+      case 'syncNudge':
+        if (Number.isFinite(msg.deltaMs)) {
+          const v = this.nudgeOffset(msg.deltaMs);
+          toast({ title: 'Lyric timing', body: offsetLabel(v), tone: 'info', ttl: 1600 });
+        }
+        break;
       case 'identify': {
         const dev = getState().phones.find((p) => p.clientId === clientId);
         setState((s) => ({ identify: s.identify + 1 }));
@@ -489,6 +679,41 @@ class Engine {
         break;
     }
   }
+}
+
+const WAS_LINKED_KEY = 'lyricverse.spotifyWasLinked';
+
+function setSpotify(st: SpotifyStatus) {
+  try {
+    if (st.connected) localStorage.setItem(WAS_LINKED_KEY, '1');
+  } catch {
+    /* storage unavailable */
+  }
+  setState({ spotify: st });
+}
+
+/** Spotify was linked before but is not now (e.g. the sign-in expired after ~6 months): show "Reconnect". */
+export function spotifyNeedsReconnect(st: SpotifyStatus | null): boolean {
+  if (!st || st.connected) return false;
+  try {
+    return localStorage.getItem(WAS_LINKED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** Forget the "was linked" note (after the user disconnects on purpose). */
+export function forgetSpotifyLink() {
+  try {
+    localStorage.removeItem(WAS_LINKED_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+export function offsetLabel(v: number): string {
+  if (v === 0) return 'Right on time';
+  return v > 0 ? `Words ${v} ms later` : `Words ${-v} ms earlier`;
 }
 
 function emptyFrame(np: NowPlaying | null): LyricFrame {

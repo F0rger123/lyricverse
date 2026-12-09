@@ -1,90 +1,101 @@
-import { Base, def, type Changed } from '../base';
+import { def, type Changed } from '../base';
 import type { StyleContext } from '../types';
-import { esc, fitText, FONT, h, noiseUrl, retrigger } from '../util';
+import { esc, fitText, FONT, h, noiseUrl } from '../util';
+import { E, Kinetic, whenFont } from './kit';
 
+/**
+ * VHS: a worn tape on an old TV. Big chunky title-card type with red and cyan bleed; every word
+ * tracks in sideways and settles. Scanlines, a slow tracking band and head-switching noise at
+ * the bottom, all calm (no flicker).
+ */
 const CSS = `
-.lv-vhs{background:radial-gradient(130% 100% at 50% 50%,color-mix(in oklab,var(--bg) 85%,var(--c1)),color-mix(in oklab,var(--bg) 70%,#000) 80%)}
-.lv-vhs .vh-world{position:absolute;inset:0}
-.lv-vhs .vh-world.jump{animation:vhJump .22s steps(3)}
-@keyframes vhJump{0%{transform:translateY(-4%) skewX(4deg)}33%{transform:translateY(3%) skewX(-3deg);filter:hue-rotate(40deg)}66%{transform:translate(-1%,-1%)}100%{transform:none}}
-.lv-vhs .vh-main{position:absolute;left:7%;right:7%;top:24%;bottom:26%;display:flex;align-items:center;justify-content:center;text-align:center}
-.lv-vhs .vh-line{font-family:var(--lv-font,${FONT.heavy});line-height:.98;letter-spacing:-.01em;color:var(--fg);text-wrap:balance;
-  text-shadow:calc((.25 + var(--pulse)*.9)*var(--u)) 0 0 rgba(255,0,60,.75),calc((-.25 - var(--pulse)*.9)*var(--u)) 0 0 rgba(0,220,255,.75),0 0 calc(2*var(--u)) color-mix(in oklab,var(--fg) 35%,transparent);animation:vhWob calc(3s / var(--m)) ease-in-out infinite}
-@keyframes vhWob{0%,100%{transform:translateX(0)}48%{transform:translateX(0)}50%{transform:translateX(calc(.4*var(--u)))}52%{transform:translateX(calc(-.2*var(--u)))}}
-.lv-vhs .vh-line span{transition:opacity .15s}
-.lv-vhs .vh-line .up{opacity:.18}
-.lv-vhs .vh-line .now{color:var(--ac)}
-.lv-vhs .vh-osd{position:absolute;font-family:${FONT.mono};font-weight:700;font-size:calc(2.4*var(--u));color:#fff;letter-spacing:.06em;text-shadow:calc(.18*var(--u)) 0 0 rgba(255,0,60,.6),calc(-.18*var(--u)) 0 0 rgba(0,220,255,.6),0 0 calc(.8*var(--u)) rgba(255,255,255,.5)}
-.lv-vhs .vh-play{left:5%;top:6%}
-.lv-vhs .vh-play i{font-style:normal;display:inline-block;animation:vhBlink 1s steps(1) infinite}
-@keyframes vhBlink{50%{opacity:0}}
-.lv-vhs .vh-sp{right:5%;top:6%}
-.lv-vhs .vh-time{left:5%;bottom:7%}
-.lv-vhs .vh-date{right:5%;bottom:7%;text-align:right;font-size:calc(1.6*var(--u));max-width:45%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.lv-vhs .vh-next{position:absolute;left:10%;right:10%;bottom:17%;text-align:center;font-family:${FONT.mono};font-size:calc(1.7*var(--t));color:var(--fg);opacity:.5;text-transform:uppercase}
-.lv-vhs .vh-scan{position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(0,0,0,.28) 0 1px,transparent 1px 3px);mix-blend-mode:multiply}
-.lv-vhs .vh-noise{position:absolute;inset:-20%;pointer-events:none;opacity:.14;mix-blend-mode:screen;animation:vhNoise .3s steps(4) infinite}
-@keyframes vhNoise{25%{transform:translate(-4%,3%)}50%{transform:translate(3%,-2%)}75%{transform:translate(-2%,-4%)}}
-.lv-vhs .vh-track{position:absolute;left:0;right:0;height:9%;pointer-events:none;background:linear-gradient(180deg,transparent,rgba(255,255,255,.12) 40%,rgba(255,255,255,.28) 50%,rgba(255,255,255,.08) 60%,transparent);mix-blend-mode:screen;animation:vhTrack calc(5.5s / var(--m)) linear infinite}
-.lv-vhs .vh-track::after{content:"";position:absolute;inset:0;background-image:var(--nz);background-size:120px 40px;opacity:.6}
-@keyframes vhTrack{from{top:-10%}to{top:110%}}
-.lv-vhs .vh-vig{position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 calc(12*var(--u)) rgba(0,0,0,.85);border-radius:calc(2*var(--u))}
-.lv-vhs .vh-bars{position:absolute;left:0;right:0;bottom:0;height:3%;background:repeating-linear-gradient(90deg,#000 0 3px,rgba(255,255,255,.2) 3px 4px);opacity:.25}
-.lv-vhs.lv-preview .vh-noise{display:none}
+.lv-vhs{background:#000}
+.lv-vhs .vh-pic{position:absolute;inset:0;background:var(--bg);overflow:hidden}
+.lv-vhs .vh-pic::before{content:"";position:absolute;inset:0;background:radial-gradient(120% 95% at 50% 50%,transparent 55%,rgba(0,0,0,.6));z-index:3;pointer-events:none}
+.lv-vhs .vh-box{position:absolute;left:6%;right:6%;top:19%;bottom:17%;display:flex;align-items:center;justify-content:center;will-change:transform}
+.lv-vhs .vh-line{font-family:var(--lv-font,${FONT.wide});font-weight:800;text-transform:uppercase;line-height:1.02;letter-spacing:-.01em;color:var(--fg);text-align:center;text-wrap:balance;width:100%}
+.lv-vhs .vh-line span{display:inline-block;text-shadow:calc(var(--ch,.06)*-1em) 0 0 rgba(255,40,80,.8),calc(var(--ch,.06)*1em) 0 0 rgba(40,220,255,.75),0 0 .12em color-mix(in oklab,var(--fg) 40%,transparent);will-change:transform}
+.lv-vhs .vh-line span.up{visibility:hidden}
+.lv-vhs .vh-line span.now{color:var(--ac)}
+.lv-vhs .vh-by{position:absolute;left:0;right:0;bottom:13%;text-align:center;font-family:${FONT.mono};font-weight:700;font-size:calc(2.6*var(--t));color:var(--fg);text-transform:uppercase;letter-spacing:.06em;text-shadow:-.08em 0 0 rgba(255,40,80,.7),.08em 0 0 rgba(40,220,255,.7)}
+.lv-vhs .vh-scan{position:absolute;inset:0;background:repeating-linear-gradient(180deg,rgba(0,0,0,.28) 0 2px,transparent 2px 4px);z-index:4;pointer-events:none}
+.lv-vhs .vh-grain{position:absolute;inset:-10%;background-image:${noiseUrl(1.4, 180, 2, 0.12)};background-size:180px 180px;z-index:4;pointer-events:none;mix-blend-mode:screen;will-change:transform}
+.lv-vhs .vh-track{position:absolute;left:0;right:0;height:9%;z-index:4;pointer-events:none;background-image:${noiseUrl(2.2, 120, 1, 0.5)},linear-gradient(180deg,transparent,rgba(255,255,255,.07) 40%,rgba(255,255,255,.12) 55%,transparent);background-size:120px 6px,100% 100%;mix-blend-mode:screen;opacity:.55;will-change:transform}
+.lv-vhs .vh-head{position:absolute;left:-3%;right:-3%;bottom:0;height:4.5%;z-index:4;background-image:${noiseUrl(2.6, 140, 1, 0.75)},linear-gradient(180deg,rgba(0,0,0,.2),rgba(0,0,0,.55));background-size:140px 5px,100% 100%;will-change:transform}
+.lv-vhs .vh-osd{position:absolute;left:6%;top:7%;z-index:5;font-family:${FONT.mono};font-weight:700;font-size:calc(3*var(--u));color:#f2f2f2;letter-spacing:.06em;text-shadow:.12em .12em 0 rgba(0,0,0,.6);transition:opacity .4s}
+.lv-vhs.lv-preview .vh-scan,.lv-vhs.lv-preview .vh-grain{display:none}
 `;
 
-function tc(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  const f = Math.floor((ms % 1000) / 33.4);
-  return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}:${String(f).padStart(2, '0')}`;
-}
-
-class Vhs extends Base {
-  world: HTMLElement;
+class Vhs extends Kinetic {
+  pic: HTMLElement;
+  box: HTMLElement;
   line: HTMLElement;
-  next: HTMLElement;
-  time: HTMLElement;
-  date: HTMLElement;
-  play: HTMLElement;
+  by: HTMLElement;
+  track: HTMLElement;
+  head: HTMLElement;
+  grain: HTMLElement;
+  osd: HTMLElement;
+  spans: HTMLElement[] = [];
+  shown = '';
+  wi = -2;
+  osdAt = 0;
   constructor(root: HTMLElement, ctx: StyleContext) {
     super(root, ctx, 'vhs', CSS);
-    this.world = h('div', 'vh-world', this.el);
-    const main = h('div', 'vh-main', this.world);
-    this.line = h('div', 'vh-line', main);
-    this.next = h('div', 'vh-next', this.world);
-    this.play = h('div', 'vh-osd vh-play', this.el);
-    this.play.innerHTML = 'PLAY <i>▶</i>';
-    h('div', 'vh-osd vh-sp', this.el, 'SP');
-    this.time = h('div', 'vh-osd vh-time', this.el);
-    this.date = h('div', 'vh-osd vh-date', this.el);
-    const nz = h('div', 'vh-noise', this.el);
-    nz.style.backgroundImage = noiseUrl(1.4, 140, 2);
-    const tr = h('div', 'vh-track', this.el);
-    tr.style.setProperty('--nz', noiseUrl(2.2, 120, 1));
+    this.pic = h('div', 'vh-pic', this.el);
+    this.box = h('div', 'vh-box', this.pic);
+    this.line = h('div', 'vh-line', this.box);
+    this.by = h('div', 'vh-by', this.pic);
+    this.track = h('div', 'vh-track', this.el);
+    this.grain = h('div', 'vh-grain', this.el);
     h('div', 'vh-scan', this.el);
-    h('div', 'vh-bars', this.el);
-    h('div', 'vh-vig', this.el);
+    this.head = h('div', 'vh-head', this.el);
+    this.osd = h('div', 'vh-osd', this.el, 'PLAY ▶');
+    whenFont(`800 100px ${FONT.wide}`, () => !this.destroyed && this.spans.length && fitText(this.line, { max: 11, min: 2.5, box: this.box }));
   }
   render(c: Changed): void {
     const m = this.model();
-    if (c.line || c.word || !this.line.innerHTML) {
-      if (m.mode === 'title') this.line.innerHTML = `<span class="now">${esc(m.title)}</span>`;
-      else this.line.innerHTML = m.words.map((w, i) => `<span class="${i > m.wi ? 'up' : i === m.wi ? 'now' : ''}">${esc(w)}</span>`).join(' ');
-      this.next.textContent = m.mode === 'title' ? m.artist + (m.tag ? `  //  ${m.tag}` : '') : m.next;
-      if (c.line && !this.preview) retrigger(this.world, 'jump');
+    const title = m.mode === 'title';
+    const key = title ? `T|${m.title}` : `L|${m.li}`;
+    if (key !== this.shown) {
+      this.shown = key;
+      const ws = title ? m.title.split(/\s+/).filter(Boolean) : m.words;
+      this.line.innerHTML = ws.map((w) => `<span>${esc(w)}</span>`).join(' ');
+      this.spans = [...this.line.querySelectorAll('span')];
+      fitText(this.line, { max: 11, min: 2.5, box: this.box });
+      this.wi = -2;
+      if (title && !this.frame.hasLyrics) this.osdAt = this.clk;
     }
-    this.date.textContent = (this.frame.album || m.artist || 'SIDE A').toUpperCase();
-    fitText(this.line, { max: m.mode === 'title' ? 10 : 8, min: 2.5 });
-  }
-  protected onBeat(s: number, n: number): void {
-    if (n % 8 === 0 && s > 0.6 && !this.preview) retrigger(this.world, 'jump');
+    const wi = title ? 999 : Math.max(0, m.wi);
+    if (wi !== this.wi) {
+      this.wi = wi;
+      this.spans.forEach((s, i) => (s.className = i < wi ? 'past' : i === wi ? 'now' : 'up'));
+      this.mark({ line: c.line, word: true });
+    }
+    this.by.textContent = title ? m.artist : '';
   }
   protected onTick(): void {
-    this.time.textContent = tc(this.pos());
+    const amt = Math.min(1, this.amt);
+    const age = this.wordAge();
+    const cur = this.spans[this.wi];
+    if (cur) {
+      // tracks in from the side with a smear, then locks
+      const k = E.outCubic(age / 0.28);
+      cur.style.transform = `translateX(${((1 - k) * 0.6).toFixed(3)}em) skewX(${((1 - k) * -18).toFixed(2)}deg)`;
+      cur.style.setProperty('--ch', (0.05 + (1 - k) * 0.22).toFixed(3));
+    }
+    for (let i = 0; i < this.spans.length; i++) if (i !== this.wi && this.spans[i].style.transform) (this.spans[i].style.transform = ''), this.spans[i].style.removeProperty('--ch');
+    const t = this.clk * Math.max(0.1, amt);
+    // tape wobble: tiny horizontal drift, never brightness
+    const wob = Math.sin(t * 1.7) * 0.12 + Math.sin(t * 5.3) * 0.05 + this.hit * 0.15 * amt;
+    this.box.style.transform = `translateX(${wob.toFixed(3)}%)`;
+    this.track.style.transform = `translateY(${(1100 - ((t * 60) % 1250)).toFixed(1)}%)`;
+    this.head.style.transform = `translateX(${(Math.sin(t * 13) * 1.2).toFixed(2)}%)`;
+    this.grain.style.transform = this.calm ? `translate(${((t * 37) % 10).toFixed(1)}%,0)` : `translate(${(((t * 211) % 10) - 5).toFixed(1)}%,${(((t * 137) % 10) - 5).toFixed(1)}%)`;
+    this.osd.style.opacity = this.clk - this.osdAt < 3 ? '1' : '0';
   }
 }
 
 export const vhs = def(
-  { id: 'vhs', name: 'VHS', vibes: ['hype'], description: 'A worn home tape: tracking lines, split color and the tape counter running with the song.', swatch: ['#121026', '#f4f1ff', '#ffd23f'] },
+  { id: 'vhs', name: 'VHS', vibes: ['chill'], description: 'A worn tape on an old TV: chunky type with color bleed that tracks in word by word.', swatch: ['#1a1240', '#f6f1ff', '#ffd23f'] },
   Vhs,
 );

@@ -91,19 +91,66 @@ async fn pairing_reset(core: State<'_, Core>) -> Result<PairingInfo, String> {
 
 #[tauri::command]
 fn open_external(url: String) -> Result<(), String> {
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
-        return Err("only http(s) links".into());
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        std::process::Command::new("rundll32")
-            .args(["url.dll,FileProtocolHandler", &url])
-            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-            .spawn()
-            .map_err(|e| e.to_string())?;
-    }
-    Ok(())
+    crate::open_url(&url)
+}
+
+// ----------------------------------------------------------------------------- spotify
+
+#[tauri::command]
+fn spotify_status(core: State<'_, Core>) -> SpotifyStatus {
+    core.spotify.status()
+}
+
+#[tauri::command]
+fn spotify_set_client_id(core: State<'_, Core>, client_id: String) -> Result<SpotifyStatus, String> {
+    core.spotify.set_client_id(&client_id)
+}
+
+#[tauri::command]
+async fn spotify_connect(core: State<'_, Core>) -> Result<SpotifyStatus, String> {
+    let sp = core.spotify.clone();
+    sp.connect().await
+}
+
+#[tauri::command]
+fn spotify_disconnect(core: State<'_, Core>) -> SpotifyStatus {
+    core.spotify.disconnect()
+}
+
+#[tauri::command]
+async fn spotify_lib(core: State<'_, Core>, req: LibRequest) -> Result<LibResult, String> {
+    let sp = core.spotify.clone();
+    sp.lib(req).await
+}
+
+#[tauri::command]
+async fn spotify_play(core: State<'_, Core>, uri: String, context_uri: Option<String>) -> Result<(), String> {
+    let sp = core.spotify.clone();
+    sp.play(&uri, context_uri.as_deref()).await
+}
+
+#[tauri::command]
+async fn spotify_queue(core: State<'_, Core>, uri: String) -> Result<(), String> {
+    let sp = core.spotify.clone();
+    sp.queue(&uri).await
+}
+
+#[tauri::command]
+async fn spotify_shuffle(core: State<'_, Core>, on: bool) -> Result<(), String> {
+    let sp = core.spotify.clone();
+    sp.shuffle(on).await
+}
+
+#[tauri::command]
+async fn spotify_repeat(core: State<'_, Core>, mode: String) -> Result<(), String> {
+    let sp = core.spotify.clone();
+    sp.repeat(&mode).await
+}
+
+#[tauri::command]
+async fn spotify_like(core: State<'_, Core>, on: bool) -> Result<(), String> {
+    let sp = core.spotify.clone();
+    sp.like(on).await
 }
 
 /// Keep the tray check marks in sync when the UI changes these settings.
@@ -123,7 +170,7 @@ fn window_set_opacity(app: AppHandle, opacity: f64) -> Result<(), String> {
             GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowLongPtrW, GWL_EXSTYLE, LWA_ALPHA, WS_EX_LAYERED,
         };
         let w = app.get_webview_window("main").ok_or("no main window")?;
-        let raw = w.hwnd().map_err(|e| e.to_string())?.0 as *mut core::ffi::c_void;
+        let raw = w.hwnd().map_err(|e| e.to_string())?.0;
         let hwnd = HWND(raw);
         let alpha = (opacity.clamp(0.2, 1.0) * 255.0).round() as u8;
         unsafe {
@@ -210,6 +257,11 @@ pub fn run() {
                 .app_config_dir()
                 .unwrap_or_else(|_| std::env::temp_dir().join("lyricverse"));
             let version = app.package_info().version.to_string();
+            let cache_dir = app
+                .path()
+                .app_cache_dir()
+                .unwrap_or_else(|_| std::env::temp_dir().join("lyricverse-cache"));
+            lyrics::set_cache_dir(cache_dir);
             let core = Core::start(config_dir, version, emit);
             let hub = core.hub.clone();
             tauri::async_runtime::spawn(async move {
@@ -240,6 +292,16 @@ pub fn run() {
             open_external,
             tray_set_checks,
             window_set_opacity,
+            spotify_status,
+            spotify_set_client_id,
+            spotify_connect,
+            spotify_disconnect,
+            spotify_lib,
+            spotify_play,
+            spotify_queue,
+            spotify_shuffle,
+            spotify_repeat,
+            spotify_like,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Lyricverse");

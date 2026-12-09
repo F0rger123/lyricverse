@@ -9,7 +9,7 @@ import { LivePreview } from '../LivePreview';
 type Filter = 'all' | 'fav' | Vibe;
 
 const VIBE_LABEL: Record<Vibe, string> = { hype: 'Hype', chill: 'Chill', paper: 'Paper', none: 'Beat only' };
-const VIBE_COLOR: Record<Vibe, string> = { hype: '#ff4fa3', chill: '#4cc3ff', paper: '#e7dfcc', none: '#a497c9' };
+const VIBE_COLOR: Record<Vibe, string> = { hype: '#ff5a4e', chill: '#8ec5ff', paper: '#f4f1ec', none: '#a9b4c6' };
 
 export function StylesTab() {
   const styleId = useApp((s) => s.settings.styleId);
@@ -46,8 +46,8 @@ export function StylesTab() {
             <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-transparent" />
             <div className="absolute inset-x-5 bottom-4 flex items-end justify-between gap-3">
               <div>
-                <div className="mb-1 flex items-center gap-2 text-[11px] font-bold tracking-[0.18em] text-lime uppercase">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-lime" /> On screen now
+                <div className="mb-1 flex items-center gap-2 text-[11px] font-bold tracking-[0.18em] text-accent uppercase">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" /> On screen now
                 </div>
                 <div className="font-display text-[30px] leading-none font-black tracking-[-0.03em] italic">{current.name}</div>
                 <p className="mt-1.5 max-w-[46ch] text-[13px] text-ink/75">{current.description}</p>
@@ -143,7 +143,7 @@ function RoundBtn({ icon, label, onClick }: { icon: string; label: string; onCli
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="grid h-10 w-10 place-items-center rounded-full border border-white/15 bg-black/40 text-ink backdrop-blur-md transition hover:scale-105 hover:bg-lime hover:text-night"
+      className="grid h-10 w-10 place-items-center rounded-full border border-white/15 bg-black/40 text-ink backdrop-blur-md transition hover:scale-105 hover:bg-accent hover:text-navy"
     >
       <Icon name={icon} size={18} stroke={2.4} />
     </button>
@@ -181,7 +181,7 @@ function StyleCard({
         onClick={onPick}
         aria-pressed={active}
         className={`relative block w-full overflow-hidden rounded-[18px] text-left transition-all duration-300 ease-[cubic-bezier(.2,1.4,.4,1)] group-hover:-translate-y-0.5 ${
-          active ? 'ring-2 ring-lime ring-offset-2 ring-offset-night' : 'ring-1 ring-white/10 group-hover:ring-white/30'
+          active ? 'ring-2 ring-accent ring-offset-2 ring-offset-navy' : 'ring-1 ring-white/10 group-hover:ring-white/30'
         }`}
         style={{ background: bg, boxShadow: `0 18px 36px -18px ${accent}66` }}
       >
@@ -196,12 +196,12 @@ function StyleCard({
           </div>
           <div className="absolute top-3 left-3.5 flex gap-1">
             {active && (
-              <span className="flex items-center gap-1 rounded-full bg-night px-2 py-0.5 text-[10px] font-extrabold tracking-wide text-lime shadow-[0_0_0_1.5px_#d4f04c]">
+              <span className="flex items-center gap-1 rounded-full bg-navy px-2 py-0.5 text-[10px] font-extrabold tracking-wide text-accent ring-1 ring-accent">
                 <Icon name="check" size={11} stroke={3.2} /> ON
               </span>
             )}
             {info.vibes.map((v) => (
-              <span key={v} className="rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide uppercase" style={{ background: VIBE_COLOR[v], color: '#150c2c' }}>
+              <span key={v} className="rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide uppercase" style={{ background: VIBE_COLOR[v], color: '#0f1a2b' }}>
                 {VIBE_LABEL[v]}
               </span>
             ))}
@@ -221,7 +221,7 @@ function StyleCard({
         aria-label={fav ? `Remove ${info.name} from favorites` : `Add ${info.name} to favorites`}
         aria-pressed={fav}
         className={`absolute top-2 right-2 z-10 grid h-8 w-8 place-items-center rounded-full backdrop-blur-md transition-all duration-300 ease-[cubic-bezier(.2,1.6,.4,1)] hover:scale-110 ${
-          fav ? 'bg-pink text-white shadow-[0_0_16px_rgba(255,79,163,0.6)]' : 'bg-black/35 text-white/80 opacity-70 group-hover:opacity-100'
+          fav ? 'bg-accent text-white' : 'bg-black/35 text-white/80 opacity-70 group-hover:opacity-100'
         }`}
       >
         <Icon name="heart" size={15} filled={fav} stroke={2.2} />

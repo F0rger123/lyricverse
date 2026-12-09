@@ -130,3 +130,47 @@ export const IconSparkle = ({ size, ...p }: P) => (
     <path d="M12 3c.6 4.2 2.8 6.4 7 7-4.2.6-6.4 2.8-7 7-.6-4.2-2.8-6.4-7-7 4.2-.6 6.4-2.8 7-7z" />
   </svg>
 );
+export const IconLibrary = ({ size, ...p }: P) => (
+  <svg {...base(size, p)}>
+    <path d="M4 4v16M9 4v16" />
+    <path d="m14 4.5 5.5 15" />
+  </svg>
+);
+export const IconShuffle = ({ size = 22, ...p }: P) => (
+  <svg {...base(size, p)}>
+    <path d="M3 6h3.5c2.2 0 3.5 1.2 4.7 3.2l1.6 2.6c1.2 2 2.5 3.2 4.7 3.2H21M3 18h3.5c1.4 0 2.4-.5 3.3-1.4M14.2 7.4C15 6.5 16 6 17.5 6H21" />
+    <path d="m18 3 3 3-3 3M18 15l3 3-3 3" />
+  </svg>
+);
+export const IconRepeat = ({ size = 22, one, ...p }: P & { one?: boolean }) => (
+  <svg {...base(size, p)}>
+    <path d="M17 2l3 3-3 3M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3M20 13v2a4 4 0 0 1-4 4H4" />
+    {one && <path d="M11.2 10.2 12.5 9v6" strokeWidth={1.8} />}
+  </svg>
+);
+export const IconQueue = ({ size = 22, ...p }: P) => (
+  <svg {...base(size, p)}>
+    <path d="M3 6h13M3 12h9M3 18h9M18 13v8M14 17h8" />
+  </svg>
+);
+export const IconClose = ({ size = 22, ...p }: P) => (
+  <svg {...base(size, p)}>
+    <path d="M6 6l12 12M18 6 6 18" />
+  </svg>
+);
+export const IconTorch = ({ size = 22, on, ...p }: P & { on?: boolean }) => (
+  <svg {...base(size, p)}>
+    <path d="M7 2h10v4l-3 4v11a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1V10L7 6z" fill={on ? 'currentColor' : 'none'} />
+    <path d="M7 6h10" />
+  </svg>
+);
+export const IconScan = ({ size = 22, ...p }: P) => (
+  <svg {...base(size, p)}>
+    <path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3M7 12h10" />
+  </svg>
+);
+export const IconDownload = ({ size = 20, ...p }: P) => (
+  <svg {...base(size, p)}>
+    <path d="M12 3v12M7 10l5 5 5-5M4 20h16" />
+  </svg>
+);

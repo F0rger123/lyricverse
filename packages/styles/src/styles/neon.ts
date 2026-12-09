@@ -1,55 +1,89 @@
+/**
+ * Night sign: a hand-bent neon sign on a dark brick wall. The whole line is there as dark glass
+ * tubes; each word ignites as it is sung. The next line waits below, unlit.
+ */
 import { Base, def, type Changed } from '../base';
 import type { StyleContext } from '../types';
-import { esc, fitText, FONT, h, retrigger } from '../util';
+import { esc, fitText, FONT, h } from '../util';
 
 const CSS = `
-.lv-neon{background:radial-gradient(70% 90% at 50% 52%,color-mix(in oklab,var(--ac) 16%,var(--bg)),color-mix(in oklab,var(--bg) 70%,#000) 72%)}
-.lv-neon .nn-wall{position:absolute;inset:0;opacity:.22;background:linear-gradient(color-mix(in oklab,var(--fg) 14%,transparent) 1px,transparent 1px) 0 0/calc(9*var(--u)) calc(4.5*var(--u)),linear-gradient(90deg,color-mix(in oklab,var(--fg) 10%,transparent) 1px,transparent 1px) 0 0/calc(9*var(--u)) calc(9*var(--u));mask:radial-gradient(80% 80% at 50% 50%,#000,transparent)}
-.lv-neon .nn-edge{position:absolute;inset:0;box-shadow:inset 0 0 calc((4 + var(--pulse)*7)*var(--u)) color-mix(in oklab,var(--ac) 60%,transparent);pointer-events:none}
-.lv-neon .nn-box{position:absolute;left:6%;right:6%;top:30%;height:36%;display:flex;align-items:center;justify-content:center}
-.lv-neon .nn-main{white-space:nowrap;font-family:var(--lv-font,${FONT.grotesk});font-weight:800;font-variation-settings:"opsz" 96;letter-spacing:-.03em;line-height:1;color:color-mix(in oklab,var(--ac) 55%,#fff);
-  text-shadow:0 0 calc(.4*var(--u)) #fff8,0 0 calc(1.6*var(--u)) var(--ac),0 0 calc(5*var(--u)) var(--ac),0 0 calc(12*var(--u)) color-mix(in oklab,var(--ac) 60%,transparent);transform:scale(calc(1 + var(--pulse)*.04))}
-.lv-neon .nn-main.on{animation:nnFlick .55s steps(1)}
-@keyframes nnFlick{0%{opacity:.15}12%{opacity:1}22%{opacity:.35}34%{opacity:1}52%{opacity:.7}60%{opacity:1}}
-.lv-neon .nn-off{position:absolute;left:5%;right:5%;top:18%;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:var(--lv-font,${FONT.grotesk});font-weight:800;font-size:calc(3.6*var(--t));color:color-mix(in oklab,var(--c2) 75%,#fff);text-shadow:0 0 calc(1.2*var(--u)) var(--c2);opacity:.85}
-.lv-neon .nn-off span.up{opacity:.18;text-shadow:none;color:color-mix(in oklab,var(--fg) 40%,transparent)}
-.lv-neon .nn-next{position:absolute;left:50%;top:72%;transform:translateX(-50%);max-width:80%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:${FONT.grotesk};font-weight:800;font-size:calc(2.2*var(--t));color:#fff;background:color-mix(in oklab,var(--c3) 80%,#000);padding:calc(.3*var(--u)) calc(1.2*var(--u));border-radius:calc(.5*var(--u));box-shadow:0 0 calc(2*var(--u)) color-mix(in oklab,var(--c3) 70%,transparent)}
-.lv-neon .nn-refl{position:absolute;left:6%;right:6%;top:66%;height:30%;display:flex;justify-content:center;align-items:flex-start;transform:scaleY(-.55);transform-origin:50% 0;opacity:.18;filter:blur(calc(.6*var(--u)));mask:linear-gradient(transparent,#000 70%);pointer-events:none}
+.lv-neon{background:var(--bg);color:var(--fg)}
+.lv-neon .nn-wall{position:absolute;inset:0;opacity:.5;
+  background:repeating-linear-gradient(0deg,color-mix(in oklab,var(--bg) 70%,#000) 0 calc(.35*var(--u)),transparent calc(.35*var(--u)) calc(4.2*var(--u))),
+  repeating-linear-gradient(90deg,color-mix(in oklab,var(--bg) 70%,#000) 0 calc(.35*var(--u)),transparent calc(.35*var(--u)) calc(12*var(--u)));
+  -webkit-mask:linear-gradient(#000 50%,transparent 50%) 0 0/100% calc(8.4*var(--u));mask:linear-gradient(#000 50%,transparent 50%) 0 0/100% calc(8.4*var(--u))}
+.lv-neon .nn-wall2{position:absolute;inset:0;opacity:.5;
+  background:repeating-linear-gradient(0deg,color-mix(in oklab,var(--bg) 70%,#000) 0 calc(.35*var(--u)),transparent calc(.35*var(--u)) calc(4.2*var(--u))),
+  repeating-linear-gradient(90deg,color-mix(in oklab,var(--bg) 70%,#000) 0 calc(.35*var(--u)),transparent calc(.35*var(--u)) calc(12*var(--u)));background-position:calc(6*var(--u)) 0;
+  -webkit-mask:linear-gradient(transparent 50%,#000 50%) 0 0/100% calc(8.4*var(--u));mask:linear-gradient(transparent 50%,#000 50%) 0 0/100% calc(8.4*var(--u))}
+.lv-neon .nn-wash{position:absolute;left:50%;top:45%;width:110%;height:90%;transform:translate(-50%,-50%);background:radial-gradient(closest-side,color-mix(in oklab,var(--ac) 30%,transparent),transparent);opacity:calc(.55 + var(--lit,0)*.35 + var(--pulse)*.12);will-change:opacity}
+.lv-neon .nn-sign{position:absolute;left:6%;right:6%;top:12%;height:52%;display:flex;align-items:center;justify-content:center}
+.lv-neon .nn-t{font-family:var(--lv-font,${FONT.hand});font-weight:700;line-height:.95;text-align:center;letter-spacing:.005em;text-wrap:balance;transform:rotate(-3deg)}
+.lv-neon .nn-t .w{display:inline-block;color:color-mix(in oklab,var(--ac) 22%,var(--bg));-webkit-text-stroke:calc(.12*var(--u)) color-mix(in oklab,var(--ac) 30%,#000);text-shadow:0 calc(.5*var(--u)) calc(.6*var(--u)) rgba(0,0,0,.6);transition:color .3s,text-shadow .3s}
+.lv-neon .nn-t .w.on{color:color-mix(in oklab,var(--fg) 55%,var(--ac));-webkit-text-stroke-color:transparent;
+  text-shadow:0 0 calc(.4*var(--u)) var(--ac),0 0 calc(1.6*var(--u)) var(--ac),0 0 calc(5*var(--u)) color-mix(in oklab,var(--ac) 70%,transparent)}
+.lv-neon .nn-t .w.ig{animation:nnWarm .45s ease-out both}
+@keyframes nnWarm{from{filter:brightness(.45) saturate(.6)}to{filter:none}}
+.lv-neon:not(.lv-calm) .nn-t .w.ig{animation:nnFlick .5s steps(1) both}
+@keyframes nnFlick{0%{filter:brightness(.4)}12%{filter:none}24%{filter:brightness(.55)}36%,100%{filter:none}}
+.lv-neon .nn-next{position:absolute;left:10%;right:10%;top:70%;height:16%;display:flex;align-items:center;justify-content:center}
+.lv-neon .nn-next .nn-t{transform:rotate(-2deg)}
+.lv-neon .nn-cred{position:absolute;right:4%;bottom:5%;font-family:${FONT.hand};font-size:calc(2.6*var(--u));color:var(--c2);text-shadow:0 0 calc(.8*var(--u)) var(--c2);opacity:.75;transform:rotate(-4deg)}
+.lv-preview.lv-neon .nn-next,.lv-preview.lv-neon .nn-cred{display:none}
+.lv-preview.lv-neon .nn-sign{top:8%;height:84%}
 `;
 
 class Neon extends Base {
-  off: HTMLElement;
-  box: HTMLElement;
-  main: HTMLElement;
-  refl: HTMLElement;
+  sign: HTMLElement;
   next: HTMLElement;
+  cred: HTMLElement;
   constructor(root: HTMLElement, ctx: StyleContext) {
     super(root, ctx, 'neon', CSS);
     h('div', 'nn-wall lv-bgx', this.el);
-    this.off = h('div', 'nn-off', this.el);
-    this.box = h('div', 'nn-box', this.el);
-    this.main = h('div', 'nn-main', this.box);
-    this.refl = h('div', 'nn-refl', this.el);
+    h('div', 'nn-wall2 lv-bgx', this.el);
+    h('div', 'nn-wash', this.el);
+    this.sign = h('div', 'nn-sign', this.el);
     this.next = h('div', 'nn-next', this.el);
-    h('div', 'nn-edge', this.el);
+    this.cred = h('div', 'nn-cred', this.el);
   }
+
+  private tubes(box: HTMLElement, ws: string[], sig: string, max: number): HTMLElement {
+    let t = box.firstElementChild as HTMLElement | null;
+    if (!t || t.dataset.sig !== sig) {
+      box.innerHTML = `<div class="nn-t" data-sig="${esc(sig)}">${ws.map((w) => `<span class="w">${esc(w)}</span>`).join(' ')}</div>`;
+      t = box.firstElementChild as HTMLElement;
+      fitText(t, { max, min: 2, box, w: 1, h: 1 });
+    }
+    return t;
+  }
+
   render(c: Changed): void {
     const m = this.model();
-    const w = m.words[Math.max(0, m.wi)] ?? '';
-    if (this.main.textContent !== w) {
-      this.main.textContent = w;
-      if (c.word) retrigger(this.main, 'on');
-    }
-    const s = fitText(this.main, { max: 14, min: 4, box: this.box });
-    this.refl.innerHTML = `<div class="nn-main" style="font-size:calc(${s}*var(--t))">${esc(w)}</div>`;
-    this.off.innerHTML = m.mode === 'lyric' ? m.words.map((x, j) => `<span class="${j <= m.wi ? 'past' : 'up'}">${esc(x)}</span>`).join(' ') : esc(m.artist);
-    const nx = m.mode === 'lyric' ? m.next : '';
-    this.next.textContent = nx;
-    this.next.style.display = nx ? '' : 'none';
+    const title = m.mode === 'title';
+    const t = this.tubes(this.sign, m.words, `${title}|${m.li}|${m.words.join(' ')}`, 17);
+    if (!c.word) fitText(t, { max: 17, min: 2, box: this.sign, w: 1, h: 1 });
+    const ws = t.querySelectorAll<HTMLElement>('.w');
+    let lit = 0;
+    ws.forEach((w, j) => {
+      const on = title || j <= m.wi;
+      if (on && !w.classList.contains('on')) {
+        w.classList.add('ig');
+        setTimeout(() => w.classList.remove('ig'), 520);
+      }
+      w.classList.toggle('on', on);
+      if (on) lit++;
+    });
+    this.el.style.setProperty('--lit', String(ws.length ? lit / ws.length : 0));
+    const nx = m.next ? m.next.split(/\s+/) : [];
+    if (nx.length) {
+      const n = this.tubes(this.next, nx, `n|${m.next}`, 6);
+      if (!c.word) fitText(n, { max: 6, min: 1.5, box: this.next, w: 1, h: 1 });
+    } else this.next.innerHTML = '';
+    this.cred.textContent = title ? m.artist : '';
   }
 }
 
 export const neon = def(
-  { id: 'neon', name: 'Night sign', vibes: ['hype'], description: 'The tube flickers on with each word, and the screen edges flare on the beat.', swatch: ['#12061a', '#ffd1f5', '#ff3bdc'] },
+  { id: 'neon', name: 'Night sign', vibes: ['hype', 'chill'], description: 'A neon sign on a brick wall. The line hangs there as dark glass and each word lights up as it is sung.', swatch: ['#0d0812', '#fff0fb', '#ff3bdc'] },
   Neon,
 );

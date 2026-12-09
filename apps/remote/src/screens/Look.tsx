@@ -87,7 +87,7 @@ export function LookScreen() {
         <div style={{ marginTop: 12 }}>
           {look.colorMode === 'album' && (
             <div className="swatches" aria-label="Album colors">
-              {(album.length ? album : ['#2a1b55', '#3a2a6a', '#4a3a80', '#5a4a90', '#6a5aa0']).map((c, i) => (
+              {(album.length ? album : ['var(--raised)', 'var(--surface)', 'var(--raised)', 'var(--surface)', 'var(--raised)']).map((c, i) => (
                 <i key={i} style={{ background: c }} />
               ))}
             </div>
@@ -131,7 +131,24 @@ export function LookScreen() {
         />
       </Section>
 
-      <Section n="04" title="Particles">
+      <Section n="04" title={<>Easy on the <em>eyes</em></>}>
+        <OptRow
+          title="Calm flashes"
+          sub="No full-screen flashes or strobing. Beat hits become gentle pulses. Good for photosensitive viewers."
+          on={s.settings.calmFlashes}
+          onChange={(v) => patchSettings({ calmFlashes: v })}
+        />
+        <div className="label sub">When a song has no lyrics</div>
+        <p className="fine" style={{ marginBottom: 8 }}>Switch straight to a beat scene in this style.</p>
+        <Chips<string>
+          label="Style for songs without lyrics"
+          value={s.settings.noLyricsStyle}
+          onChange={(v) => patchSettings({ noLyricsStyle: v })}
+          options={[{ id: 'auto', label: 'Auto · by mood' }, ...s.styles.map((x) => ({ id: x.id, label: x.name }))]}
+        />
+      </Section>
+
+      <Section n="05" title="Particles">
         <Slider name="Amount" value={look.particles} onChange={(v) => L({ particles: v })} format={pct} />
         <div className="label sub">Kind</div>
         <Chips<ParticleType>
@@ -151,7 +168,7 @@ export function LookScreen() {
         />
       </Section>
 
-      <Section n="05" title="Background">
+      <Section n="06" title="Background">
         <Chips<BackgroundMode>
           label="Background"
           grid="four"
@@ -167,7 +184,7 @@ export function LookScreen() {
         <Slider name="Film grain" value={look.grain} onChange={(v) => L({ grain: v })} format={pct} />
       </Section>
 
-      <Section n="06" title={<>Screen <em>glow</em></>} right={<Toggle label="Glow on" on={glow.enabled} onChange={(v) => G({ enabled: v })} />}>
+      <Section n="07" title={<>Screen <em>glow</em></>} right={<Toggle label="Glow on" on={glow.enabled} onChange={(v) => G({ enabled: v })} />}>
         <div style={{ opacity: glow.enabled ? 1 : 0.45, transition: 'opacity .3s' }}>
           <OptRow title="Colors from the album cover" on={glow.fromAlbum} onChange={(v) => G({ fromAlbum: v })} />
           <div className="swatches" style={{ margin: '4px 0 8px' }}>
@@ -205,11 +222,11 @@ export function LookScreen() {
         </div>
       </Section>
 
-      <Section n="07" title="Presets">
+      <Section n="08" title="Presets">
         {s.settings.presets.length === 0 && <p className="fine" style={{ marginBottom: 10 }}>Save the current style, look and glow as a preset to bring it back in one tap.</p>}
         {s.settings.presets.map((p) => {
           const info = s.styles.find((x) => x.id === p.styleId);
-          const sw = info?.swatch ?? ['#120a26', '#f3efff', '#d4f04c'];
+          const sw = info?.swatch ?? ['#0B1422', '#F4F1EC', '#FF5A4E'];
           return (
             <div className="preset" key={p.id}>
               <span className="sw" style={{ background: `linear-gradient(135deg, ${sw[0]} 40%, ${sw[2]})` }} />

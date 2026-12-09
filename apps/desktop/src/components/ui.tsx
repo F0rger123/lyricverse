@@ -28,6 +28,20 @@ const ICONS: Record<string, string> = {
   shield: 'M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z',
   keyboard: 'M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M7 14h10',
   download: 'M12 4v11M7 10l5 5 5-5M5 20h14',
+  prev: 'M6 5v14M19 5.5v13L9 12z',
+  next: 'M18 5v14M5 5.5v13L15 12z',
+  repeat: 'M17 2l3 3-3 3M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3M20 13v2a4 4 0 0 1-4 4H4',
+  library: 'M4 4v16M9 4v16M14 4.5l5.5 15',
+  search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4',
+  home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
+  clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
+  queue: 'M4 6h16M4 12h10M4 18h10M17 15v6M14 18h6',
+  list: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
+  back: 'M19 12H5M11 6l-6 6 6 6',
+  spotify: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM7 9.5c3.5-1 7.5-.6 10.5 1M7.6 13c2.9-.8 6-.5 8.4 1M8.3 16.2c2.2-.6 4.5-.4 6.3.7',
+  link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
+  copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+  external: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
 };
 
 export function Icon({ name, size = 20, className = '', filled = false, stroke = 1.8 }: { name: keyof typeof ICONS | string; size?: number; className?: string; filled?: boolean; stroke?: number }) {
@@ -51,7 +65,7 @@ export function Icon({ name, size = 20, className = '', filled = false, stroke =
 
 export function Section({ title, hint, children, aside }: { title: string; hint?: ReactNode; children: ReactNode; aside?: ReactNode }) {
   return (
-    <section className="rise rounded-[22px] border border-white/[0.07] bg-white/[0.035] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+    <section className="rise rounded-[22px] border border-line bg-panel p-5">
       <header className="mb-4 flex items-start justify-between gap-4">
         <div>
           <h3 className="font-display text-[19px] font-bold tracking-[-0.01em] text-ink">{title}</h3>
@@ -69,7 +83,7 @@ export function Field({ label, value, children }: { label: string; value?: React
     <div className="flex flex-col gap-1.5">
       <div className="flex items-baseline justify-between">
         <span className="text-[13.5px] font-medium text-ink/90">{label}</span>
-        {value !== undefined && <span className="font-mono text-[12px] text-lime/90 tabular-nums">{value}</span>}
+        {value !== undefined && <span className="font-mono text-[12px] text-accent/90 tabular-nums">{value}</span>}
       </div>
       {children}
     </div>
@@ -145,10 +159,10 @@ export function Toggle({ checked, onChange, label, hint, bare }: { checked: bool
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={`relative h-7 w-12 flex-none rounded-full transition-colors duration-200 ${checked ? 'bg-lime shadow-[0_0_18px_rgba(212,240,76,0.35)]' : 'bg-[#3a2c66]'}`}
+        className={`relative h-7 w-12 flex-none rounded-full transition-colors duration-200 ${checked ? 'bg-accent' : 'bg-raised'}`}
       >
         <span
-          className={`absolute top-[3px] h-[22px] w-[22px] rounded-full transition-all duration-300 ease-[cubic-bezier(.2,1.4,.4,1)] ${checked ? 'left-[23px] bg-night' : 'left-[3px] bg-[#cfc5ef]'}`}
+          className={`absolute top-[3px] h-[22px] w-[22px] rounded-full transition-all duration-300 ease-[cubic-bezier(.2,1.4,.4,1)] ${checked ? 'left-[23px] bg-navy' : 'left-[3px] bg-muted'}`}
         />
       </button>
     </div>
@@ -184,7 +198,7 @@ export function Segmented<T extends string>({
             aria-checked={on}
             onClick={() => onChange(o.value)}
             className={`${cols ? 'rounded-xl' : 'flex-1 rounded-full'} px-3 py-1.5 text-[13px] font-semibold whitespace-nowrap transition-all duration-200 ${
-              on ? 'bg-ink text-night shadow-[0_4px_16px_rgba(0,0,0,0.35)]' : 'text-muted hover:bg-white/5 hover:text-ink'
+              on ? 'bg-ink text-navy shadow-[0_4px_16px_rgba(0,0,0,0.35)]' : 'text-muted hover:bg-white/5 hover:text-ink'
             }`}
           >
             {o.label}
@@ -213,10 +227,10 @@ export function Button({
   const base = 'inline-flex items-center justify-center gap-2 font-bold transition-all duration-200 active:scale-[0.97] disabled:opacity-40 disabled:pointer-events-none';
   const sz = size === 'sm' ? 'rounded-xl px-3 py-1.5 text-[13px]' : 'rounded-2xl px-4 py-2.5 text-[14px]';
   const v = {
-    primary: 'bg-lime text-[#1a0b3a] shadow-[0_8px_24px_-8px_rgba(212,240,76,0.55)] hover:brightness-105',
+    primary: 'bg-accent text-on-accent hover:brightness-110',
     ghost: 'text-muted hover:text-ink hover:bg-white/5',
-    soft: 'bg-white/[0.07] text-ink hover:bg-white/[0.12]',
-    danger: 'bg-[#ff4f6a]/15 text-[#ff8da0] hover:bg-[#ff4f6a]/25',
+    soft: 'bg-raised text-ink hover:bg-[#2a4063]',
+    danger: 'bg-danger/12 text-danger hover:bg-danger/20',
   }[variant];
   return (
     <button className={`${base} ${sz} ${v}`} onClick={onClick} disabled={disabled} title={title}>
@@ -246,7 +260,7 @@ export function Chip({ on, onClick, children }: { on: boolean; onClick: () => vo
       onClick={onClick}
       aria-pressed={on}
       className={`rounded-full border px-3.5 py-1.5 text-[13px] font-semibold transition-all duration-200 ${
-        on ? 'border-lime bg-lime/15 text-lime' : 'border-white/10 text-muted hover:border-white/25 hover:text-ink'
+        on ? 'border-accent bg-accent/15 text-accent' : 'border-white/10 text-muted hover:border-white/25 hover:text-ink'
       }`}
     >
       {children}

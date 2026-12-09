@@ -117,44 +117,107 @@ function companions(bg: string, fg: string, accent: string): string[] {
   return [accent, vivid(aH + 48, 0.72), vivid(aH - 62, 0.62), fromLch(bL > 0.5 ? 0.45 : 0.55, Math.max(bC, 0.1), bH + 20), fg];
 }
 
+/** How a style uses color, read from its own swatch background. */
+export type PaletteKind = 'field' | 'dark' | 'paper';
+
+export function paletteKind(swatchBg: string): PaletteKind {
+  const [L, C] = lch(swatchBg);
+  if (C >= 0.09) return 'field';
+  return L > 0.6 ? 'paper' : 'dark';
+}
+
+/** Fully saturated color at a lightness (chroma is clamped to the sRGB gamut). */
+const vivid = (H: number, L: number, C = 0.34) => fromLch(L, C, ((H % 360) + 360) % 360);
+const hueDist = (a: number, b: number) => {
+  const d = Math.abs(a - b) % 360;
+  return d > 180 ? 360 - d : d;
+};
+
 /**
- * Derive a palette from album colors.
- * `light`: build a light background (for styles whose identity is a bright page).
+ * Build a vivid, committed color system from album colors.
+ * - Picks the most saturated album color (the dominant one gets a small bonus) as the hero hue,
+ *   and the most different saturated hue as the partner.
+ * - Pushes both to full saturation and sets lightness for contrast: no muddy mid-tone washes.
+ * - `field`: the hero color IS the background (poster-style flat field), partner hue for text.
+ *   `dark`: near-black tinted by the hero hue, white text, hero hue as a luminous accent.
+ *   `paper`: paper lightly tinted by the hero hue, dark ink, hero hue as a legible ink accent.
+ * Active text (fg, accent) always meets 4.5:1 against bg.
  */
-export function albumPalette(fromAlbum: string[], light: boolean, bgChroma = 0.05): Palette {
+export function albumPalette(fromAlbum: string[], kind: PaletteKind, styleAccent = '#d4f04c'): Palette {
   const cols = fromAlbum.filter(isHex).map((c) => (c.startsWith('#') ? c : `#${c}`));
-  if (!cols.length) return { bg: light ? '#efe9dc' : '#120f18', fg: light ? '#1b1820' : '#f3efff', accent: light ? '#5a1fd1' : '#d4f04c', colors: [] };
   const L = cols.map(lch);
-  // Most saturated color for the accent, most dominant (first) for the background hue.
-  let vi = 0;
+  // Score = how vivid the hue can be at the lightness this kind of style needs
+  // (e.g. violet can't be vivid as a light accent on black, pink and lime can).
+  const useL = kind === 'dark' ? 0.76 : kind === 'paper' ? 0.5 : null;
+  const reach = (c: LCH) => (useL == null ? c[1] : Math.min(c[1] * 1.3, lch(vivid(c[2], useL))[1]));
+  const score = (c: LCH, i: number) => reach(c) * (i === 0 ? 1.15 : 1) * (c[0] < 0.2 || c[0] > 0.95 ? 0.6 : 1);
+  let hi = -1;
   L.forEach((c, i) => {
-    if (c[1] * (0.6 + 0.4 * (1 - Math.abs(c[0] - 0.65))) > L[vi][1] * (0.6 + 0.4 * (1 - Math.abs(L[vi][0] - 0.65)))) vi = i;
+    if (hi < 0 || score(c, i) > score(L[hi], hi)) hi = i;
   });
-  const dom = L[0];
-  const domH = dom[1] < 0.03 ? L[vi][2] : dom[2];
-  const domC = Math.max(dom[1], L[vi][1] * 0.5);
+  const hero = hi >= 0 ? L[hi] : null;
+  // Monochrome (or missing) cover: a strict black/white system with the style's own accent.
+  if (!hero || hero[1] < 0.04) {
+    const [aL, aC, aH] = lch(styleAccent);
+    if (kind === 'paper' || kind === 'field') {
+      const bg = kind === 'paper' ? '#eeebe3' : '#f1f0ec';
+      const accent = ensureContrast(fromLch(Math.min(aL, 0.55), Math.max(aC, 0.15), aH), bg, 4.5);
+      return { bg, fg: '#141414', accent, colors: [accent, '#141414', '#8a8a8a', fromLch(0.8, 0.12, aH), '#ffffff'] };
+    }
+    const bg = '#0c0c0d';
+    const accent = ensureContrast(fromLch(Math.max(aL, 0.78), Math.max(aC, 0.15), aH), bg, 4.5);
+    return { bg, fg: '#f5f5f1', accent, colors: [accent, '#f5f5f1', '#8a8a8a', fromLch(0.6, 0.15, aH), '#ffffff'] };
+  }
+  const H = hero[2];
+  // Partner: the saturated album hue furthest from the hero; else a split complement.
+  let pH = (H + 150) % 360;
+  let best = 0;
+  L.forEach((c) => {
+    const d = hueDist(c[2], H);
+    const v = d * Math.min(c[1], 0.14);
+    if (c[1] > 0.05 && d > 40 && v > best) {
+      best = v;
+      pH = c[2];
+    }
+  });
+  // Third hue for extra colors.
+  let tH = (H + 210) % 360;
+  best = 0;
+  L.forEach((c) => {
+    const d = Math.min(hueDist(c[2], H), hueDist(c[2], pH));
+    if (c[1] > 0.05 && d > 30 && d * c[1] > best) {
+      best = d * c[1];
+      tH = c[2];
+    }
+  });
   let bg: string;
   let fg: string;
-  if (light) {
-    bg = bgChroma > 0.1 ? fromLch(0.87, Math.min(bgChroma * 0.85, Math.max(domC, L[vi][1] * 0.75)), L[vi][1] > 0.1 ? L[vi][2] : domH) : fromLch(0.93, Math.min(Math.max(0.02, bgChroma * 0.85), domC * 0.9 + 0.02), domH);
-    fg = fromLch(0.22, Math.min(0.09, domC * 0.8 + 0.02), domH);
+  let accent: string;
+  if (kind === 'field') {
+    const bL = Math.min(0.86, Math.max(0.45, hero[0]));
+    bg = vivid(H, bL);
+    const lightBg = luminance(bg) > 0.2;
+    fg = ensureContrast(vivid(pH, lightBg ? 0.3 : 0.94, lightBg ? 0.2 : 0.12), bg, 4.5);
+    accent = ensureContrast(vivid(tH, lightBg ? 0.38 : 0.9), bg, 3);
+  } else if (kind === 'dark') {
+    bg = fromLch(0.15, 0.05, H);
+    fg = fromLch(0.97, 0.015, H);
+    accent = ensureContrast(vivid(H, 0.76), bg, 4.5);
   } else {
-    bg = fromLch(0.17, Math.min(Math.max(0.03, bgChroma * 0.5), domC * 0.6), domH);
-    fg = fromLch(0.96, Math.min(0.025, domC * 0.2), domH);
+    // paper stays paper: warm cream with only a breath of the album hue (never lavender)
+    bg = mixHex('#f0e9da', fromLch(0.94, 0.06, H), 0.28);
+    fg = fromLch(0.21, 0.035, H);
+    accent = ensureContrast(vivid(H, 0.5), bg, 4.5);
   }
-  const [aL, aC, aH] = L[vi];
-  let accent = fromLch(light ? Math.min(aL, 0.5) : Math.max(aL, 0.78), Math.max(aC, 0.12), aH);
-  accent = ensureContrast(accent, bg, 4.5);
-  fg = ensureContrast(fg, bg, 7);
-  const colors = cols.slice(0, 5).map((c) => {
-    const [cl, cc, ch] = lch(c);
-    return fromLch(Math.min(0.85, Math.max(0.45, cl)), Math.max(cc, 0.08), ch);
-  });
-  while (colors.length < 5) colors.push(companions(bg, fg, accent)[colors.length]);
-  return { bg, fg, accent, colors };
+  const lv = kind === 'paper' ? 0.6 : 0.74;
+  const colors = [vivid(H, lv), vivid(pH, lv), vivid(tH, lv), ...L.filter((c) => c[1] > 0.05).map((c) => vivid(c[2], lv))];
+  const uniq = [...new Set(colors)].slice(0, 5);
+  while (uniq.length < 5) uniq.push(companions(bg, fg, accent)[uniq.length]);
+  return { bg, fg, accent, colors: uniq };
 }
 
 export function computePalette(fromAlbum: string[], style: StyleDef, look: LookSettings, forceDark = false): Palette {
+  const kind = paletteKind(style.swatch[0]);
   const swatchLight = luminance(style.swatch[0]) > 0.3;
   if (look.colorMode === 'custom' && look.customPalette?.every(isHex)) {
     const [bg, fg0, ac] = look.customPalette;
@@ -162,7 +225,7 @@ export function computePalette(fromAlbum: string[], style: StyleDef, look: LookS
     return { bg, fg, accent: ac, colors: companions(bg, fg, ac) };
   }
   if (look.colorMode === 'album' && fromAlbum.filter(isHex).length) {
-    return albumPalette(fromAlbum, swatchLight && !forceDark, lch(style.swatch[0])[1]);
+    return albumPalette(fromAlbum, forceDark ? 'dark' : kind, style.swatch[2]);
   }
   let [bg, fg, accent] = style.swatch;
   if (forceDark && swatchLight) {

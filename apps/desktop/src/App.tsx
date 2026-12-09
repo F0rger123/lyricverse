@@ -3,16 +3,21 @@ import { playIntro } from '@lyricverse/styles';
 import { api, initBackend, isTauri, on } from './lib/backend';
 import { engine } from './lib/engine';
 import { loadSettings, updateSettings } from './lib/settings';
-import { getState, openPanel, setState, subscribe, toast, togglePanel, TABS, useApp, type TabId } from './lib/store';
+import { getState, openPanel, setLibrary, setState, subscribe, toast, togglePanel, TABS, useApp, type TabId } from './lib/store';
 import { toggleFullscreen } from './lib/windowCtl';
-import { checkForUpdates } from './lib/updater';
+import { startAutoUpdates } from './lib/updater';
+import { offsetLabel } from './lib/engine';
 import { IdleScreen } from './components/IdleScreen';
 import { IdentifyFlash, NowPlayingCard, StatusChip, Toasts } from './components/Overlays';
 import { SettingsPanel } from './components/SettingsPanel';
 import { WindowChrome } from './components/WindowChrome';
+import { Transport, media } from './components/Transport';
+import { Library } from './components/Library';
 
 const query = new URLSearchParams(location.search);
 const panelParam = query.get('panel') as TabId | null;
+/** Dev: ?library opens the Spotify library drawer on start. */
+const libraryParam = import.meta.env.DEV && query.has('library');
 
 export function App() {
   const stageRef = useRef<HTMLDivElement>(null);
@@ -33,7 +38,7 @@ export function App() {
       if (stageRef.current) engine.mount(stageRef.current);
       setReady(true);
 
-      const skipIntro = !!panelParam || query.has('nointro');
+      const skipIntro = !!panelParam || libraryParam || query.has('nointro');
       if (settings.intro && !skipIntro && introRef.current) {
         try {
           await playIntro(introRef.current, { variant: 'desktop', skippable: true });
@@ -43,7 +48,8 @@ export function App() {
       }
       setState({ introDone: true });
       if (panelParam && TABS.some((t) => t.id === panelParam)) openPanel(panelParam);
-      if (isTauri && !import.meta.env.DEV) setTimeout(() => void checkForUpdates(true), 4000);
+      if (libraryParam) setLibrary(true);
+      startAutoUpdates();
     })();
     return () => {
       cancelled = true;
@@ -102,9 +108,26 @@ export function App() {
         if (e.key === 'Escape') t.blur();
         return;
       }
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const s = getState();
+      // Ctrl+Left / Ctrl+Right: previous / next song (plain arrows change the style).
+      if (e.ctrlKey && !e.altKey && !e.metaKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        media(e.key === 'ArrowLeft' ? 'prev' : 'next');
+        e.preventDefault();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       switch (e.key) {
+        case 'l':
+        case 'L':
+          setLibrary(!s.library);
+          break;
+        case '[':
+        case ']': {
+          // Words are late -> show them sooner ([); words are early -> later (]).
+          const v = engine.nudgeOffset(e.key === '[' ? -100 : 100);
+          toast({ title: 'Lyric timing', body: offsetLabel(v), tone: 'info', ttl: 1400 });
+          break;
+        }
         case 's':
         case 'S':
           togglePanel('styles');
@@ -114,11 +137,11 @@ export function App() {
           openPanel(s.panel === 'phone' ? null : 'phone');
           break;
         case 'ArrowLeft':
-          if (s.panel) return;
+          if (s.panel || s.library) return;
           engine.step(-1);
           break;
         case 'ArrowRight':
-          if (s.panel) return;
+          if (s.panel || s.library) return;
           engine.step(1);
           break;
         case 'f':
@@ -128,10 +151,11 @@ export function App() {
           break;
         case ' ':
           if (t && t.tagName === 'BUTTON') return;
-          api.mediaCommand('playpause').catch(() => {});
+          media('playpause');
           break;
         case 'Escape':
           if (s.panel) openPanel(null);
+          else if (s.library) setLibrary(false);
           else return;
           break;
         default:
@@ -157,7 +181,9 @@ export function App() {
         <>
           <StatusChip />
           <NowPlayingCard />
+          <Transport />
           <WindowChrome />
+          <Library />
           <SettingsPanel />
         </>
       )}

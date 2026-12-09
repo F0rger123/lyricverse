@@ -1,8 +1,8 @@
 /** Shared top bar pieces: connection pill and update banners. */
 import { useApp, link, getState, setState } from '../lib/store';
-import { applyUpdateNow, openApk } from '../lib/updates';
+import { applyUpdateNow, canSelfInstall, installApk } from '../lib/updates';
 import { haptic } from '../lib/haptics';
-import { IconSparkle } from './icons';
+import { IconDownload, IconSparkle } from './icons';
 
 export function ConnectionPill() {
   const s = useApp();
@@ -59,40 +59,69 @@ export function TopBar() {
 
 export function UpdateBanners() {
   const u = useApp().update;
+  if (u.apkUrl) {
+    const self = canSelfInstall() || u.apkPath !== null || u.apkProgress !== null;
+    const downloading = u.apkProgress !== null && !u.apkPath;
+    return (
+      <div className="banner" role="status">
+        <span className="banner-ic">
+          <IconDownload size={18} />
+        </span>
+        <span className="txt">
+          <b>{downloading ? `Downloading update ${u.apkProgress}%` : `Update ready${u.apkVersion ? ` · v${u.apkVersion}` : ''}`}</b>
+          <small>{self ? 'Android asks you to confirm app updates. One tap.' : 'A new version of the app is out.'}</small>
+          {downloading && (
+            <span className="banner-bar">
+              <i style={{ width: `${u.apkProgress}%` }} />
+            </span>
+          )}
+        </span>
+        {!downloading && (
+          <button
+            type="button"
+            className="btn small"
+            onClick={() => {
+              haptic.medium();
+              void installApk();
+            }}
+          >
+            Install
+          </button>
+        )}
+      </div>
+    );
+  }
+  if (u.readyId)
+    return (
+      <div className="banner" role="status">
+        <span className="banner-ic">
+          <IconSparkle size={18} />
+        </span>
+        <span className="txt">
+          <b>v{u.readyVersion} is ready</b>
+          <small>It switches on next time you open the app.</small>
+        </span>
+        <button
+          type="button"
+          className="btn small ghost"
+          onClick={() => {
+            haptic.medium();
+            void applyUpdateNow();
+          }}
+        >
+          Now
+        </button>
+      </div>
+    );
+  return null;
+}
+
+export function Toaster() {
+  const t = useApp().toast;
+  if (!t) return null;
   return (
-    <>
-      {u.apkUrl && (
-        <div className="banner">
-          <IconSparkle size={20} />
-          <span className="txt">A new version of the app is ready.</span>
-          <button
-            type="button"
-            className="btn small"
-            onClick={() => {
-              haptic.medium();
-              void openApk();
-            }}
-          >
-            Update app
-          </button>
-        </div>
-      )}
-      {u.readyId && !u.apkUrl && (
-        <div className="banner">
-          <IconSparkle size={20} />
-          <span className="txt">Updated to {u.readyVersion}. Restart to see it.</span>
-          <button
-            type="button"
-            className="btn small"
-            onClick={() => {
-              haptic.medium();
-              void applyUpdateNow();
-            }}
-          >
-            Restart
-          </button>
-        </div>
-      )}
-    </>
+    <div key={t.id} className={`toast ${t.kind}`} role="status" aria-live="polite" onClick={() => setState({ toast: null })}>
+      {t.text}
+    </div>
   );
 }

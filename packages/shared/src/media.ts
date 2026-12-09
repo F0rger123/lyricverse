@@ -15,9 +15,17 @@ export interface NowPlaying {
   artist: string;
   album: string;
   durationMs: number;
-  /** Position at the moment `positionAt` was sampled. */
+  /**
+   * Song position (ms) at the instant `positionAt`. Already extrapolated from the Windows
+   * timeline snapshot (Spotify refreshes that only every ~4.5 s), and corrected by the
+   * Spotify Web API when linked. Clamped to 0..durationMs.
+   */
   positionMs: number;
-  /** Unix epoch milliseconds when `positionMs` was true. Current position = positionMs + (now - positionAt) while playing. */
+  /**
+   * Unix epoch milliseconds (same clock as Date.now() on the PC) when `positionMs` was true.
+   * Current position = positionMs + (Date.now() - positionAt) while playing.
+   * Note: a phone's clock can differ from the PC's; phones should use their own receive time.
+   */
   positionAt: number;
   playing: boolean;
   /** Small album cover as a data URL (JPEG/PNG, about 256 px), or null. */
@@ -64,9 +72,19 @@ export interface LyricsResult {
   plain: string | null;
   /** True when the song is known to be instrumental. */
   instrumental: boolean;
-  /** Where the lyrics came from: "lrclib", "lrclib-search", "lyrics.ovh" or "none". */
+  /** Where the lyrics came from: "lrclib", "lrclib-search", "netease", "lyrics.ovh" or "none". */
   source: string;
+  /**
+   * What was found, so the UI never has to guess:
+   * "synced" (timed lines), "plain" (text only), "instrumental" (known to have no vocals),
+   * "none" (nothing found within the ~4 s budget). Beat mode for "instrumental" and "none".
+   */
+  kind: LyricsKind;
+  /** True when served from the local cache (instant, no network). */
+  cached: boolean;
 }
+
+export type LyricsKind = 'synced' | 'plain' | 'instrumental' | 'none';
 
 export interface MonitorInfo {
   index: number;

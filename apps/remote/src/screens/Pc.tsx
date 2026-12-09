@@ -1,6 +1,6 @@
 import { useApp, patchSettings, identify, forgetPc, setState, exitDemo, link, getState } from '../lib/store';
 import { haptic } from '../lib/haptics';
-import { checkForUpdates, openApk, applyUpdateNow } from '../lib/updates';
+import { checkForUpdates, installApk, applyUpdateNow } from '../lib/updates';
 import { TopBar } from '../components/Chrome';
 import { OptRow, Section, Slider } from '../components/ui';
 import { IconEye, IconPc } from '../components/icons';
@@ -188,6 +188,12 @@ export function PcScreen() {
         <OptRow title="Click-through" sub="Mouse clicks pass through the lyrics." on={w.clickThrough} onChange={(v) => patchSettings({ window: { clickThrough: v } })} />
         <Slider name="Opacity" value={w.opacity} min={0.2} max={1} step={0.01} ticks={16} format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => patchSettings({ window: { opacity: v } })} />
         <OptRow title="Intro when the PC app opens" on={st.intro} onChange={(v) => patchSettings({ intro: v })} />
+        <OptRow
+          title="Update the PC app by itself"
+          sub="Installs new versions when no music is playing."
+          on={st.autoUpdate}
+          onChange={(v) => patchSettings({ autoUpdate: v })}
+        />
       </Section>
 
       <Section title="This phone">
@@ -212,16 +218,32 @@ export function PcScreen() {
         </div>
         <div className="kv">
           <span>Updates</span>
-          <b>{u.checking ? 'Checking…' : u.apkUrl ? 'New app available' : u.readyId ? `${u.readyVersion} ready` : u.latest ? 'Up to date' : u.error ? 'Offline' : '—'}</b>
+          <b>
+            {u.checking
+              ? 'Checking…'
+              : u.apkUrl
+                ? u.apkPath
+                  ? 'New app ready to install'
+                  : u.apkProgress !== null
+                    ? `Downloading ${u.apkProgress}%`
+                    : 'New app available'
+                : u.readyId
+                  ? `${u.readyVersion} ready`
+                  : u.latest
+                    ? 'Up to date'
+                    : u.error
+                      ? 'Offline'
+                      : 'Automatic'}
+          </b>
         </div>
         <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
           {u.apkUrl ? (
-            <button type="button" className="btn small block" onClick={() => void openApk()}>
-              Update app
+            <button type="button" className="btn small block" disabled={u.apkProgress !== null && !u.apkPath} onClick={() => void installApk()}>
+              Install update
             </button>
           ) : u.readyId ? (
             <button type="button" className="btn small block" onClick={() => void applyUpdateNow()}>
-              Restart to update
+              Switch to {u.readyVersion} now
             </button>
           ) : (
             <button
@@ -275,8 +297,12 @@ export function PcScreen() {
           About <em>Lyricverse</em>
         </h2>
         <p className="fine" style={{ marginTop: 6 }}>
+          The phone app checks for updates when you open it and every 15 minutes, and downloads them by itself. Small updates switch on next time you
+          open it. App updates need one tap, because Android always asks before installing an app from outside the Play Store.
+        </p>
+        <p className="fine" style={{ marginTop: 8 }}>
           Lyrics for whatever plays on your PC, as moving type on your second screen. This phone is the remote. It talks to your PC only over your own Wi-Fi; nothing goes through
-          the internet except the update check on GitHub.
+          the internet except the update check on GitHub and album pictures in your Spotify library.
         </p>
       </section>
     </div>

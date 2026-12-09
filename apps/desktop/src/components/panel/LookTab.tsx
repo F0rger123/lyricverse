@@ -1,6 +1,7 @@
 import type { BackgroundMode, ColorMode, FontChoice, ParticleType, TransitionKind } from '@lyricverse/shared';
 import { resolveFont } from '@lyricverse/styles';
 import { useApp } from '../../lib/store';
+import { engine } from '../../lib/engine';
 import { updateSettings } from '../../lib/settings';
 import { ColorDot, Field, Section, Segmented, SliderField, Toggle } from '../ui';
 
@@ -30,10 +31,22 @@ const mult = (v: number) => `${v.toFixed(2)}x`;
 
 export function LookTab() {
   const look = useApp((s) => s.settings.look);
+  const calm = useApp((s) => s.settings.calmFlashes);
+  const noLyricsStyle = useApp((s) => s.settings.noLyricsStyle);
   const set = (p: Partial<typeof look>) => updateSettings({ look: p });
+  const beatStyles = engine.styles.filter((s) => s.vibes.includes('none'));
 
   return (
     <div className="flex flex-col gap-4">
+      <Section title="Comfort">
+        <Toggle
+          label="Calm flashes (recommended)"
+          hint="No white flashes, strobing or flicker anywhere. Beat hits become a gentle swell instead. Safer for sensitive eyes."
+          checked={calm}
+          onChange={(v) => updateSettings({ calmFlashes: v })}
+        />
+      </Section>
+
       <Section title="Lettering" hint="Pick a typeface, or let each style use its own.">
         <div className="grid grid-cols-4 gap-2">
           {FONTS.map((f) => {
@@ -44,11 +57,11 @@ export function LookTab() {
                 onClick={() => set({ font: f.value })}
                 aria-pressed={on}
                 className={`group flex flex-col items-center gap-1 rounded-2xl border px-2 pt-3 pb-2 transition-all duration-200 ${
-                  on ? 'border-lime bg-lime/10 shadow-[0_0_24px_-8px_rgba(212,240,76,0.6)]' : 'border-white/8 bg-black/20 hover:border-white/25'
+                  on ? 'border-accent bg-accent/10' : 'border-white/8 bg-black/20 hover:border-white/25'
                 }`}
               >
                 <span
-                  className={`text-[30px] leading-none transition-transform duration-300 group-hover:scale-110 ${on ? 'text-lime' : 'text-ink'}`}
+                  className={`text-[30px] leading-none transition-transform duration-300 group-hover:scale-110 ${on ? 'text-accent' : 'text-ink'}`}
                   style={{ fontFamily: resolveFont(f.value) ?? f.family, fontStyle: f.style, fontWeight: f.weight }}
                 >
                   Ag
@@ -127,6 +140,16 @@ export function LookTab() {
             ]}
           />
         </Field>
+      </Section>
+
+      <Section title="Songs without lyrics" hint="When a song has no words (or they can't be found), Lyricverse switches straight to a beat scene.">
+        <Segmented<string>
+          label="Beat scene for songs without lyrics"
+          cols={4}
+          value={noLyricsStyle}
+          onChange={(v) => updateSettings({ noLyricsStyle: v })}
+          options={[{ value: 'auto', label: 'Match the mood' }, ...beatStyles.map((s) => ({ value: s.id, label: s.name }))]}
+        />
       </Section>
 
       <Section title="Atmosphere" hint="Particles floating over the scene, and film grain.">

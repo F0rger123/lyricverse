@@ -2,7 +2,7 @@
 import type { FxKind, FontChoice, LookSettings } from '@lyricverse/shared';
 import { DEFAULT_GLOW, DEFAULT_LOOK } from '@lyricverse/shared';
 import { EMPTY_FRAME } from './base';
-import { computePalette } from './color';
+import { computePalette, mixHex } from './color';
 import { GlowEngine } from './glow';
 import { Particles } from './particles';
 import { getStyle } from './registry';
@@ -39,16 +39,15 @@ const STAGE_CSS = `
 .lv-stage .lv-bg img{position:absolute;inset:-12%;width:124%;height:124%;object-fit:cover;filter:blur(min(5cqw,9cqh)) saturate(1.5) brightness(.5);animation:lvBgDrift calc(40s / max(var(--m),.05)) ease-in-out infinite alternate}
 @keyframes lvBgDrift{from{transform:scale(1.05) rotate(-2deg)}to{transform:scale(1.2) rotate(3deg) translate(2%,1%)}}
 .lv-stage .lv-bg .lv-veil{position:absolute;inset:0;background:radial-gradient(120% 90% at 50% 50%,transparent 30%,rgba(0,0,0,.55))}
-.lv-stage .lv-bg .lv-grad{position:absolute;inset:-20%;background:radial-gradient(40% 50% at 20% 30%,var(--g1),transparent 70%),radial-gradient(45% 55% at 80% 25%,var(--g2),transparent 70%),radial-gradient(50% 60% at 60% 85%,var(--g3),transparent 70%),var(--g0);filter:saturate(1.2);animation:lvGrad calc(30s / max(var(--m),.05)) ease-in-out infinite alternate}
-@keyframes lvGrad{from{transform:rotate(0) scale(1)}to{transform:rotate(12deg) scale(1.15)}}
+.lv-stage .lv-bg .lv-grad{position:absolute;inset:0;background:linear-gradient(155deg,var(--g0) 0%,var(--g0) 38%,var(--g1) 100%)}
 .lv-stage .lv-particles,.lv-stage .lv-glow{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-.lv-stage .lv-glow{mix-blend-mode:screen;filter:blur(calc(var(--gb,2) * 1cqmin));transform:scale(1.04)}
+.lv-stage .lv-glow{mix-blend-mode:screen;filter:blur(calc(var(--gb,2) * 1cqmin))}
 .lv-stage .lv-grain{position:absolute;inset:-50%;pointer-events:none;mix-blend-mode:overlay;opacity:0;background-size:180px 180px;animation:lvGrain .9s steps(6) infinite}
 @keyframes lvGrain{0%{transform:translate(0,0)}20%{transform:translate(-3%,2%)}40%{transform:translate(2%,-4%)}60%{transform:translate(-4%,-1%)}80%{transform:translate(3%,3%)}100%{transform:translate(0,0)}}
 .lv-stage .lv-flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;mix-blend-mode:screen}
-.lv-stage .lv-black{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .7s ease}
+.lv-stage .lv-black{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity var(--blk,.7s) ease}
 .lv-stage.lv-blackout .lv-black{opacity:1}
-.lv-stage.lv-still *{animation-play-state:paused!important}
+.lv-stage.lv-still *{animation-duration:0s!important;animation-delay:0s!important}
 `;
 
 interface Slot {
@@ -80,6 +79,7 @@ export function createStageHandle(root: HTMLElement, opts: StageOptions): StageH
   const reduced = reducedMotion();
 
   const el = h('div', 'lv-stage', root);
+  el.classList.toggle('lv-calm', o.calmFlashes !== false);
   const bg = h('div', 'lv-bg', el);
   const world = h('div', 'lv-world', el);
   const slots = h('div', 'lv-slots', world);
@@ -110,7 +110,8 @@ export function createStageHandle(root: HTMLElement, opts: StageOptions): StageH
   const fontFamily = () => resolveFont(o.look.font);
   const externalBg = () => o.look.background !== 'style';
   const paletteFor = (d: StyleDef) => computePalette(o.albumColors || [], d, o.look, externalBg());
-  const ctxFor = (d: StyleDef, p: Palette): StyleContext => ({ palette: p, look: o.look, fontFamily: fontFamily(), preview, showNextLine: o.showNextLine !== false });
+  const calm = () => o.calmFlashes !== false;
+  const ctxFor = (d: StyleDef, p: Palette): StyleContext => ({ palette: p, look: o.look, fontFamily: fontFamily(), preview, showNextLine: o.showNextLine !== false, calmFlashes: calm() });
 
   function mount(d: StyleDef): Slot {
     const s = h('div', 'lv-slot', null);
@@ -143,6 +144,8 @@ export function createStageHandle(root: HTMLElement, opts: StageOptions): StageH
     leaving.push(prev);
     let kind = o.look.transition;
     if (reduced && kind !== 'cut') kind = 'crossfade';
+    // The glitch cut strobes (random opacity and hue): not allowed in calm mode.
+    if (kind === 'glitch' && calm()) kind = 'wipe';
     const ease = 'cubic-bezier(.6,0,.2,1)';
     const done = () => killSlot(prev);
     const both = (inK: Keyframe[], outK: Keyframe[], ms: number, e = ease) => {
@@ -183,7 +186,6 @@ export function createStageHandle(root: HTMLElement, opts: StageOptions): StageH
         next.el.animate(ks, { duration: 520, easing: 'steps(1)', fill: 'both' });
         const a = prev.el.animate(ko, { duration: 520, easing: 'linear', fill: 'both' });
         a.onfinish = done;
-        flashOnce(0.35, 260);
         break;
       }
       default:
@@ -206,11 +208,9 @@ export function createStageHandle(root: HTMLElement, opts: StageOptions): StageH
     } else if (mode === 'gradient' || mode === 'album-blur') {
       const g = h('div', 'lv-grad', bg);
       const c = p?.colors ?? ['#5a1fd1', '#ff4fa3', '#d4f04c'];
+      // A clean two-tone sweep (no blurred blobs): deep field into the strongest album color.
       g.style.setProperty('--g0', p?.bg ?? '#150c2c');
-      g.style.setProperty('--g1', c[0] + '99');
-      g.style.setProperty('--g2', (c[1] ?? c[0]) + '88');
-      g.style.setProperty('--g3', (c[2] ?? c[0]) + '77');
-      h('div', 'lv-veil', bg);
+      g.style.setProperty('--g1', mixHex(c[0], '#000000', 0.35));
     }
   }
 
@@ -239,7 +239,13 @@ export function createStageHandle(root: HTMLElement, opts: StageOptions): StageH
   }
 
   function flashOnce(peak: number, ms: number) {
+    if (calm()) return softPulse();
     flash.animate([{ opacity: peak }, { opacity: 0 }], { duration: ms, easing: 'cubic-bezier(.2,.7,.3,1)' });
+  }
+
+  /** Photosensitive-safe stand-in for a flash: the picture swells a little and settles. */
+  function softPulse() {
+    world.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.025)', offset: 0.3 }, { transform: 'scale(1)' }], { duration: 700, easing: 'cubic-bezier(.3,.7,.2,1)' });
   }
 
   // ---- loop ----
@@ -363,7 +369,8 @@ export function createStageHandle(root: HTMLElement, opts: StageOptions): StageH
       const prevStyle = o.styleId;
       const lookChanged = !!p.look || !!p.albumColors || p.styleId !== undefined;
       o = { ...o, ...p, look: p.look ? { ...o.look, ...p.look } : o.look, glow: p.glow ? { ...o.glow, ...p.glow } : o.glow };
-      if (p.look || p.albumColors || p.showNextLine !== undefined) refreshContexts();
+      if (p.look || p.albumColors || p.showNextLine !== undefined || p.calmFlashes !== undefined) refreshContexts();
+      if (p.calmFlashes !== undefined) el.classList.toggle('lv-calm', calm());
       if (p.styleId !== undefined && p.styleId !== prevStyle) switchTo(p.styleId);
       if (lookChanged || p.glow || p.artDataUrl !== undefined) {
         applyLook();
@@ -389,7 +396,9 @@ export function createStageHandle(root: HTMLElement, opts: StageOptions): StageH
     fx(kind: FxKind, x?: number, y?: number) {
       switch (kind) {
         case 'flash':
-          flashOnce(0.85, 420);
+          // Calm: a soft swell of the whole picture instead of a white flash.
+          if (calm()) softPulse();
+          else flashOnce(0.55, 520);
           break;
         case 'freeze':
           frozen = true;
@@ -411,6 +420,8 @@ export function createStageHandle(root: HTMLElement, opts: StageOptions): StageH
           break;
         }
         case 'blackout':
+          // Calm mode fades slowly (no hard cut to black and back).
+          el.style.setProperty('--blk', calm() ? '1.6s' : '.7s');
           el.classList.toggle('lv-blackout');
           break;
       }

@@ -13,11 +13,13 @@ import {
   normalizeSettings,
   type DeepPartial,
   type FxKind,
+  type LibResult,
   type LyricSnapshot,
   type NowPlaying,
   type PcToPhone,
   type PhoneToPc,
   type Settings,
+  type SpotifyStatus,
   type StyleInfo,
   type VolumeState,
   type VolumeTarget,
@@ -26,7 +28,7 @@ import { haptic, setHapticStrength } from './haptics';
 import { throttle } from './util';
 import { demo } from './demo';
 
-export type Tab = 'remote' | 'styles' | 'look' | 'pc';
+export type Tab = 'remote' | 'library' | 'styles' | 'look' | 'pc';
 export type Phase = 'intro' | 'pair' | 'main';
 export type ConnStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'bad-pin' | 'unreachable';
 
@@ -47,6 +49,12 @@ export interface UpdateState {
   readyVersion: string | null;
   /** The installed app is too old for new bundles: offer the APK. */
   apkUrl: string | null;
+  /** Native shell version the APK will install. */
+  apkVersion: string | null;
+  /** APK download progress 0..100 while downloading, null otherwise. */
+  apkProgress: number | null;
+  /** Local path of the downloaded APK, ready for the Android installer. */
+  apkPath: string | null;
   latest: string | null;
   checking: boolean;
   error: string | null;
@@ -70,6 +78,34 @@ export interface AppState {
   settings: Settings;
   lyric: LyricSnapshot;
   update: UpdateState;
+  /** Spotify link on the PC; null until the PC says (older PC apps never send it). */
+  spotify: SpotifyStatus | null;
+  /** Library navigation (kept here so the Android back button can pop it). */
+  lib: LibNav;
+  toast: Toast | null;
+  /** Local time of the last skip, to show the "changing song" state until the PC confirms. */
+  skipAt: number;
+  /** The in-app QR scanner is open (camera behind the web view). */
+  scanning: boolean;
+}
+
+export type LibSection = 'home' | 'playlists' | 'liked' | 'recent' | 'queue' | 'search';
+export interface LibPage {
+  kind: 'playlist' | 'album';
+  id: string;
+  name: string;
+  sub: string;
+  imageUrl: string | null;
+}
+export interface LibNav {
+  section: LibSection;
+  stack: LibPage[];
+  q: string;
+}
+export interface Toast {
+  id: number;
+  text: string;
+  kind: 'info' | 'good' | 'bad';
 }
 
 const PC_KEY = 'lv.pc';
@@ -98,10 +134,18 @@ let state: AppState = {
     readyId: null,
     readyVersion: null,
     apkUrl: null,
+    apkVersion: null,
+    apkProgress: null,
+    apkPath: null,
     latest: null,
     checking: false,
     error: null,
   },
+  spotify: null,
+  lib: { section: 'home', stack: [], q: '' },
+  toast: null,
+  skipAt: 0,
+  scanning: false,
 };
 
 const listeners = new Set<() => void>();
@@ -120,6 +164,44 @@ function subscribe(l: () => void) {
 }
 export function useApp(): AppState {
   return useSyncExternalStore(subscribe, getState, getState);
+}
+
+let toastId = 0;
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+export function showToast(text: string, kind: Toast['kind'] = 'info', ms = 2600): void {
+  if (toastTimer) clearTimeout(toastTimer);
+  setState({ toast: { id: ++toastId, text, kind } });
+  toastTimer = setTimeout(() => setState({ toast: null }), ms);
+}
+
+/* ---------------- library replies (rid -> waiter) ---------------- */
+type LibWaiter = { ok: (r: LibResult) => void; fail: (e: Error) => void; timer: ReturnType<typeof setTimeout> };
+const libWaiters = new Map<string, LibWaiter>();
+export function registerLibWaiter(rid: string, w: LibWaiter): void {
+  libWaiters.set(rid, w);
+}
+export function dropLibWaiter(rid: string): void {
+  const w = libWaiters.get(rid);
+  if (w) clearTimeout(w.timer);
+  libWaiters.delete(rid);
+}
+function failAllLib(reason: string): void {
+  const all = [...libWaiters.values()];
+  libWaiters.clear();
+  all.forEach((w) => {
+    clearTimeout(w.timer);
+    w.fail(new Error(reason));
+  });
+}
+
+/** Make PC error text read well on a phone. */
+export function friendlyError(raw: string): string {
+  const m = (raw || '').trim();
+  if (/premium/i.test(m)) return 'Playing a chosen song needs Spotify Premium. Play, pause and skip still work.';
+  if (/no active device|NO_ACTIVE_DEVICE|device not found/i.test(m)) return 'Open Spotify on your PC and play anything once, then try again.';
+  if (/not connected|not linked|unauthori[sz]ed|401/i.test(m)) return 'Spotify is not connected on your PC. Open Settings → Spotify there.';
+  if (/rate|429/i.test(m)) return 'Spotify says slow down a moment. Try again in a few seconds.';
+  return m || 'Something went wrong on the PC.';
 }
 
 /* ---------------- beats ---------------- */
@@ -170,7 +252,7 @@ export async function forgetPc(): Promise<void> {
   } catch {
     /* ignore */
   }
-  setState({ pc: null, status: 'idle', statusMsg: '', phase: 'pair', pcName: '', nowPlaying: null, lyric: EMPTY_LYRIC });
+  setState({ pc: null, status: 'idle', statusMsg: '', phase: 'pair', pcName: '', nowPlaying: null, lyric: EMPTY_LYRIC, spotify: null });
 }
 
 /* ---------------- device name ---------------- */
@@ -235,6 +317,7 @@ class Link {
 
   close(): void {
     this.stopped = true;
+    failAllLib('disconnected');
     if (this.retryTimer) clearTimeout(this.retryTimer);
     if (this.pingTimer) clearInterval(this.pingTimer);
     this.retryTimer = null;
@@ -310,6 +393,7 @@ class Link {
       if (this.pingTimer) clearInterval(this.pingTimer);
       this.pingTimer = null;
       if (this.ws === ws) this.ws = null;
+      failAllLib('disconnected');
       if (!this.stopped) this.schedule();
     };
   }
@@ -363,9 +447,11 @@ class Link {
           lyric: msg.lyric ?? EMPTY_LYRIC,
         });
         break;
-      case 'np':
-        setState({ nowPlaying: msg.nowPlaying, npLocalAt: localAt(msg.nowPlaying) });
+      case 'np': {
+        const changed = msg.nowPlaying?.title !== state.nowPlaying?.title || msg.nowPlaying?.artist !== state.nowPlaying?.artist;
+        setState({ nowPlaying: npGuard(msg.nowPlaying), npLocalAt: localAt(msg.nowPlaying), ...(changed ? { skipAt: 0 } : {}) });
         break;
+      }
       case 'lyric':
         setState({ lyric: msg.lyric ?? EMPTY_LYRIC });
         break;
@@ -387,10 +473,24 @@ class Link {
           w.forEach((x) => x.fail(new Error('bad-pin')));
         } else {
           setState({ statusMsg: msg.message || 'The PC reported a problem' });
+          haptic.warning();
+          showToast(friendlyError(msg.message), 'bad', 4200);
         }
         break;
       case 'pong':
         break;
+      case 'spotify':
+        setState({ spotify: spotifyGuard(msg.status) });
+        break;
+      case 'lib': {
+        const w = libWaiters.get(msg.rid);
+        if (!w) break;
+        libWaiters.delete(msg.rid);
+        clearTimeout(w.timer);
+        if (msg.result && !msg.error) w.ok(msg.result);
+        else w.fail(new Error(msg.error || 'Nothing came back from Spotify'));
+        break;
+      }
     }
   }
 }
@@ -412,6 +512,24 @@ function settingsGuard(s: Settings): Settings {
   if (recentPatch && performance.now() - recentPatchAt < 600) return mergeSettings(s, recentPatch);
   recentPatch = null;
   return s;
+}
+/** Shuffle / repeat / like toggled on the phone: keep the local value briefly so a stale push does not flip it back. */
+let spotifyTouched: Partial<SpotifyStatus> = {};
+let spotifyTouchedAt = 0;
+function spotifyGuard(s: SpotifyStatus): SpotifyStatus {
+  if (performance.now() - spotifyTouchedAt < 1500) return { ...s, ...spotifyTouched };
+  spotifyTouched = {};
+  return s;
+}
+/** Play/pause tapped on the phone: hold the optimistic state briefly against an older 'np' already in flight. */
+let playTouchedAt = 0;
+let playWanted: boolean | null = null;
+function npGuard(np: NowPlaying | null): NowPlaying | null {
+  if (np && playWanted !== null && performance.now() - playTouchedAt < 900 && np.playing !== playWanted) {
+    return { ...np, playing: playWanted };
+  }
+  playWanted = null;
+  return np;
 }
 let volumeTouchedAt = 0;
 function volumeGuard(v: VolumeState): VolumeState {
@@ -460,12 +578,57 @@ export function setMuted(muted: boolean, target: VolumeTarget): void {
 export function transport(action: 'playpause' | 'next' | 'prev'): void {
   if (state.demo) return demo.transport(action);
   link.send({ t: 'transport', action });
-  if (action === 'playpause' && state.nowPlaying) {
+  const np = state.nowPlaying;
+  if (!np) return;
+  const pos = currentPosition();
+  if (action === 'playpause') {
     // Optimistic flip; the PC confirms with 'np'.
-    const np = state.nowPlaying;
-    const pos = currentPosition();
+    playWanted = !np.playing;
+    playTouchedAt = performance.now();
     setState({ nowPlaying: { ...np, playing: !np.playing, positionMs: pos }, npLocalAt: Date.now() });
+  } else if (action === 'next' || pos > 3000) {
+    // Skipping (or "previous" restarting the song): jump the bar to the start right away.
+    setState({ nowPlaying: { ...np, positionMs: 0, playing: true }, npLocalAt: Date.now(), skipAt: action === 'next' ? Date.now() : state.skipAt });
+  } else {
+    setState({ skipAt: Date.now() });
   }
+}
+
+/* ---------------- Spotify ---------------- */
+function touchSpotify(p: Partial<SpotifyStatus>): void {
+  spotifyTouched = { ...spotifyTouched, ...p };
+  spotifyTouchedAt = performance.now();
+  if (state.spotify) setState({ spotify: { ...state.spotify, ...p } });
+}
+export function setShuffle(on: boolean): void {
+  touchSpotify({ shuffle: on });
+  if (!state.demo) link.send({ t: 'shuffle', on });
+}
+export function setRepeat(mode: SpotifyStatus['repeat']): void {
+  touchSpotify({ repeat: mode });
+  if (!state.demo) link.send({ t: 'repeat', mode });
+}
+export function setLiked(on: boolean): void {
+  touchSpotify({ liked: on });
+  if (!state.demo) link.send({ t: 'like', on });
+}
+export function playUri(uri: string, contextUri?: string): void {
+  if (state.demo) return demo.play(uri, contextUri);
+  link.send(contextUri ? { t: 'play', uri, contextUri } : { t: 'play', uri });
+  setState({ skipAt: Date.now() });
+}
+export function queueAdd(uri: string): void {
+  if (state.demo) return demo.queueAdd(uri);
+  link.send({ t: 'queueAdd', uri });
+}
+/** "Words are late" = negative. The PC moves lyrics.offsetMs and sends settings back; mirror it locally now. */
+export function syncNudge(deltaMs: number): void {
+  const cur = state.settings.lyrics.offsetMs;
+  const next = Math.max(-5000, Math.min(5000, cur + deltaMs));
+  recentPatch = recentPatch ? mergeSettings(recentPatch, { lyrics: { offsetMs: next } }) : { lyrics: { offsetMs: next } };
+  recentPatchAt = performance.now();
+  setState({ settings: mergeSettings(state.settings, { lyrics: { offsetMs: next } }) });
+  if (!state.demo) link.send({ t: 'syncNudge', deltaMs: next - cur });
 }
 
 export function seek(ms: number): void {
@@ -521,5 +684,5 @@ export function enterDemo(): void {
 }
 export function exitDemo(): void {
   demo.stop();
-  setState({ demo: false, phase: 'pair', nowPlaying: null, lyric: EMPTY_LYRIC, status: 'idle' });
+  setState({ demo: false, phase: 'pair', nowPlaying: null, lyric: EMPTY_LYRIC, status: 'idle', spotify: null, lib: { section: 'home', stack: [], q: '' } });
 }

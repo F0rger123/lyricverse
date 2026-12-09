@@ -7,10 +7,11 @@ import {
   type NowPlaying,
   type PairingInfo,
   type Settings,
+  type SpotifyStatus,
   type VolumeState,
 } from '@lyricverse/shared';
 
-export type TabId = 'styles' | 'look' | 'glow' | 'lyrics' | 'window' | 'phone' | 'presets' | 'about';
+export type TabId = 'styles' | 'look' | 'glow' | 'lyrics' | 'window' | 'phone' | 'spotify' | 'presets' | 'about';
 export const TABS: { id: TabId; label: string }[] = [
   { id: 'styles', label: 'Styles' },
   { id: 'look', label: 'Look' },
@@ -18,6 +19,7 @@ export const TABS: { id: TabId; label: string }[] = [
   { id: 'lyrics', label: 'Lyrics' },
   { id: 'window', label: 'Window' },
   { id: 'phone', label: 'Phone' },
+  { id: 'spotify', label: 'Spotify' },
   { id: 'presets', label: 'Presets' },
   { id: 'about', label: 'About' },
 ];
@@ -58,6 +60,14 @@ export interface AppState {
   /** Increments to trigger the "identify" flash. */
   identify: number;
   introDone: boolean;
+  /** Spotify link status; null when the backend has no Spotify support (or has not answered yet). */
+  spotify: SpotifyStatus | null;
+  /** Library drawer open. */
+  library: boolean;
+  /** Playback controls currently shown over the stage. */
+  transport: boolean;
+  /** Lyrics are being shown in a beat scene because the song has none (or they are still loading). */
+  beatMode: boolean;
 }
 
 let state: AppState = {
@@ -76,6 +86,10 @@ let state: AppState = {
   update: { status: 'idle' },
   identify: 0,
   introDone: false,
+  spotify: null,
+  library: false,
+  transport: false,
+  beatMode: false,
 };
 
 type Listener = (next: AppState, prev: AppState) => void;
@@ -116,9 +130,13 @@ export function dismissToast(id: number) {
 }
 
 export function openPanel(tab: TabId | null) {
-  setState({ panel: tab });
+  setState((s) => ({ panel: tab, library: tab ? false : s.library }));
 }
 
 export function togglePanel(tab: TabId) {
-  setState((s) => ({ panel: s.panel ? null : tab }));
+  setState((s) => ({ panel: s.panel ? null : tab, library: false }));
+}
+
+export function setLibrary(open: boolean) {
+  setState((s) => ({ library: open, panel: open ? null : s.panel }));
 }

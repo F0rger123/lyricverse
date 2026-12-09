@@ -1,4 +1,8 @@
-/** Stage particle layer: dust, sparks, bokeh, confetti, snow, embers. Canvas 2D, reacts to beats. */
+/**
+ * Stage particle layer: dust, sparks, bokeh, confetti, snow, embers. Canvas 2D, reacts to beats.
+ * Off by default. When on it stays sparse and mostly one color (no multicolor dot soup):
+ * dust/bokeh/snow use the text color with depth (near = bigger, softer, fainter), confetti uses two colors.
+ */
 import type { ParticleType } from '@lyricverse/shared';
 import { parseHex } from './color';
 import { h } from './util';
@@ -55,19 +59,22 @@ export class Particles {
 
   private target(): number {
     if (this.type === 'none') return 0;
-    const base = { dust: 140, sparks: 90, bokeh: 34, confetti: 110, snow: 160, embers: 110 }[this.type];
+    const base = { dust: 55, sparks: 45, bokeh: 12, confetti: 36, snow: 90, embers: 55 }[this.type];
     return Math.round(base * this.amount * (this.preview ? 0.35 : 1));
   }
 
   private spawn(burstAt?: { x: number; y: number }): P {
     const t = this.type === 'none' ? 'sparks' : this.type;
     const s = this.scale;
-    const p: P = { x: rnd() * this.w, y: rnd() * this.h, vx: 0, vy: 0, r: 2 * s, life: 0, max: 6 + rnd() * 8, rot: rnd() * 6.28, vr: (rnd() - 0.5) * 4, c: Math.floor(rnd() * this.rgb.length), seed: rnd(), burst: !!burstAt };
+    const n = this.rgb.length;
+    // One color for ambient types (the last = text color), two for confetti, accent for sparks.
+    const c = t === 'confetti' ? (rnd() < 0.5 ? 0 : 1 % n) : t === 'sparks' || t === 'embers' ? 0 : n - 1;
+    const p: P = { x: rnd() * this.w, y: rnd() * this.h, vx: 0, vy: 0, r: 2 * s, life: 0, max: 6 + rnd() * 8, rot: rnd() * 6.28, vr: (rnd() - 0.5) * 4, c, seed: rnd(), burst: !!burstAt };
     switch (t) {
       case 'dust':
-        p.r = (0.8 + rnd() * 2.2) * s;
-        p.vx = (rnd() - 0.5) * 10 * s;
-        p.vy = (-4 - rnd() * 10) * s;
+        p.r = (0.7 + rnd() ** 3 * 4.5) * s;
+        p.vx = (rnd() - 0.5) * 8 * s;
+        p.vy = (-3 - rnd() * 7) * s;
         p.max = 8 + rnd() * 10;
         break;
       case 'sparks':
@@ -85,10 +92,10 @@ export class Particles {
         break;
       case 'confetti':
         p.y = -20;
-        p.r = (5 + rnd() * 6) * s;
-        p.vx = (rnd() - 0.5) * 40 * s;
-        p.vy = (50 + rnd() * 90) * s;
-        p.vr = (rnd() - 0.5) * 9;
+        p.r = (7 + rnd() * 5) * s;
+        p.vx = (rnd() - 0.5) * 30 * s;
+        p.vy = (35 + rnd() * 45) * s;
+        p.vr = (rnd() - 0.5) * 5;
         p.max = 12;
         break;
       case 'snow':
@@ -124,13 +131,13 @@ export class Particles {
   beat(strength: number): void {
     this.kick = Math.max(this.kick, strength);
     if (this.type === 'sparks' || this.type === 'embers' || this.type === 'confetti') {
-      const n = Math.round(6 * strength * this.amount * (this.preview ? 0.4 : 1));
+      const n = Math.round(3 * strength * this.amount * (this.preview ? 0.4 : 1));
       for (let i = 0; i < n; i++) this.ps.push(this.spawn());
     }
   }
 
   burst(x: number, y: number): void {
-    const n = this.preview ? 40 : 140;
+    const n = this.preview ? 30 : 90;
     for (let i = 0; i < n; i++) this.ps.push(this.spawn({ x: x * this.w, y: y * this.h }));
   }
 
@@ -181,9 +188,11 @@ export class Particles {
       const lift = 0.75 + energy * 0.5 + k * 0.6;
       switch (p.burst && t !== 'confetti' ? 'sparks' : t) {
         case 'dust': {
-          g.fillStyle = `rgba(${r},${gg},${b},${0.55 * lifeA * Math.min(1.4, lift)})`;
+          // big = near = out of focus and faint; small = far = crisp
+          const near = Math.min(1, p.r / (5 * this.scale));
+          g.fillStyle = `rgba(${r},${gg},${b},${(0.5 - near * 0.32) * lifeA * Math.min(1.3, lift)})`;
           g.beginPath();
-          g.arc(p.x, p.y, p.r * (1 + k * 0.6), 0, 6.283);
+          g.arc(p.x, p.y, p.r * (1 + k * 0.25), 0, 6.283);
           g.fill();
           break;
         }

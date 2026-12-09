@@ -1,114 +1,115 @@
-import { Base, def, FitCanvas, type Changed } from '../base';
-import { parseHex } from '../color';
-import type { AudioState, StyleContext } from '../types';
+import { def, type Changed } from '../base';
+import type { StyleContext } from '../types';
 import { esc, fitText, FONT, h } from '../util';
+import { E, Kinetic, whenFont } from './kit';
 
+/**
+ * Equalizer: the whole line is set huge in condensed type and every letter is a level meter.
+ * Letters stretch from the baseline with their frequency band; the word being sung jumps hardest.
+ */
 const CSS = `
-.lv-waveform{background:linear-gradient(180deg,color-mix(in oklab,var(--bg) 85%,#000),var(--bg) 55%,color-mix(in oklab,var(--bg) 80%,var(--ac) 10%))}
-.lv-waveform .wf-box{position:absolute;left:5%;right:5%;top:26%;height:30%;display:flex;align-items:center;justify-content:center}
-.lv-waveform .wf-line{white-space:nowrap;font-family:var(--lv-font,${FONT.wide});font-weight:900;letter-spacing:-.02em;line-height:1;color:var(--fg)}
-.lv-waveform .wf-line b{display:inline-block;font-weight:inherit;will-change:transform;transition:color .2s,opacity .2s;opacity:.3}
-.lv-waveform .wf-line b.on{opacity:1}
-.lv-waveform .wf-line b.cur{opacity:1;color:var(--ac)}
-.lv-waveform .wf-meta{position:absolute;left:4%;right:4%;top:6%;display:flex;justify-content:space-between;font-family:${FONT.mono};font-size:calc(1.2*var(--u));letter-spacing:.22em;text-transform:uppercase;color:var(--fg);opacity:.65}
-.lv-waveform .wf-next{position:absolute;left:8%;right:8%;bottom:7%;text-align:center;font-family:${FONT.grotesk};font-weight:500;font-size:calc(1.9*var(--t));color:var(--fg);opacity:.55;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lv-waveform .wf-box{position:absolute;left:5%;right:5%;top:15%;bottom:14%;display:flex;align-items:flex-end;justify-content:center}
+.lv-waveform .wf-line{display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-end;column-gap:.22em;row-gap:.1em;font-family:var(--lv-font,${FONT.tall});line-height:.95;text-transform:uppercase;color:var(--fg);width:100%}
+.lv-waveform .wf-w{display:inline-flex;align-items:flex-end;white-space:nowrap;border-bottom:.06em solid var(--fg);padding-bottom:.04em}
+.lv-waveform .wf-l{display:inline-block;transform-origin:50% 100%;will-change:transform}
+.lv-waveform .wf-w.up .wf-l{color:transparent;-webkit-text-stroke:.025em var(--fg)}
+.lv-waveform .wf-w.up{border-bottom-color:color-mix(in oklab,var(--fg) 35%,transparent)}
+.lv-waveform .wf-w.now .wf-l{color:var(--ac)}
+.lv-waveform .wf-w.now{border-bottom-color:var(--ac)}
+.lv-waveform .wf-by{position:absolute;left:0;right:0;bottom:5%;text-align:center;font-family:${FONT.grotesk};font-weight:700;font-size:calc(2.4*var(--t));color:var(--fg)}
 `;
 
-class Waveform extends Base {
-  fc: FitCanvas;
+interface L {
+  el: HTMLElement;
+  w: number;
+  band: number;
+  lv: number;
+}
+
+class Waveform extends Kinetic {
   box: HTMLElement;
-  lineEl: HTMLElement;
-  chars: HTMLElement[] = [];
-  meta: HTMLElement;
-  next: HTMLElement;
+  line: HTMLElement;
+  by: HTMLElement;
+  letters: L[] = [];
+  words: HTMLElement[] = [];
+  shown = '';
+  wi = -1;
   constructor(root: HTMLElement, ctx: StyleContext) {
     super(root, ctx, 'waveform', CSS);
-    this.fc = new FitCanvas(this.el, 'wf-cv');
     this.box = h('div', 'wf-box', this.el);
-    this.lineEl = h('div', 'wf-line', this.box);
-    this.meta = h('div', 'wf-meta', this.el);
-    this.next = h('div', 'wf-next', this.el);
+    this.line = h('div', 'wf-line', this.box);
+    this.by = h('div', 'wf-by', this.el);
+    whenFont(`400 100px ${FONT.tall}`, () => !this.destroyed && this.refit());
   }
   render(c: Changed): void {
     const m = this.model();
-    if (c.line || !this.chars.length) {
-      let html = '';
-      m.words.forEach((w, wi) => {
-        for (const ch of w) html += `<b data-w="${wi}">${esc(ch)}</b>`;
-        if (wi < m.words.length - 1) html += `<b data-w="${wi}">&nbsp;</b>`;
+    const title = m.mode === 'title';
+    const ws = title ? m.title.split(/\s+/).filter(Boolean) : m.words;
+    const key = title ? `T|${m.title}` : `L|${m.li}`;
+    if (key !== this.shown) {
+      this.shown = key;
+      this.letters = [];
+      this.words = [];
+      this.line.innerHTML = '';
+      let li = 0;
+      ws.forEach((w, wi) => {
+        const we = h('span', 'wf-w', this.line);
+        this.words.push(we);
+        for (const ch of w) {
+          const le = h('span', 'wf-l', we);
+          le.innerHTML = esc(ch);
+          this.letters.push({ el: le, w: wi, band: (li * 7 + wi * 3) % 22, lv: 0 });
+          li++;
+        }
       });
-      this.lineEl.innerHTML = html;
-      this.chars = [...this.lineEl.querySelectorAll('b')] as HTMLElement[];
+      this.lineAt = this.clk;
+      this.refit();
     }
-    for (const ch of this.chars) {
-      const wi = Number(ch.dataset.w);
-      ch.classList.toggle('on', m.mode === 'title' || wi < m.wi);
-      ch.classList.toggle('cur', wi === m.wi);
+    const wi = title ? ws.length : m.wi;
+    if (wi !== this.wi || c.line) {
+      this.wi = wi;
+      this.mark({ line: false, word: true });
     }
-    fitText(this.lineEl, { max: 11, min: 2, box: this.box, h: 0.7 });
-    this.meta.innerHTML = `<span>${esc(m.title)}</span><span>${esc(m.mode === 'lyric' ? m.artist : m.tag || m.artist)}</span>`;
-    this.next.textContent = m.mode === 'lyric' ? m.next : m.artist;
+    this.words.forEach((we, i) => (we.className = 'wf-w ' + (title ? 'past' : i < wi ? 'past' : i === wi ? 'now' : 'up')));
+    this.by.textContent = title ? m.artist : '';
   }
-  protected onTick(_dt: number, t: number, a: AudioState): void {
-    const n = this.chars.length;
-    const spec = a.spectrum;
-    for (let i = 0; i < n; i++) {
-      const x = n > 1 ? i / (n - 1) : 0.5;
-      const bin = Math.floor((0.5 - Math.abs(x - 0.5)) * 2 * 20);
-      const v = spec[bin] ?? 0;
-      const y = -v * 26 - Math.sin(t * 2.4 + i * 0.32) * 7;
-      const s = 1 + (this.chars[i].classList.contains('cur') ? a.pulse * 0.12 : 0);
-      this.chars[i].style.transform = `translateY(${y.toFixed(1)}%) scale(${s.toFixed(3)})`;
+  private fitH = -1;
+  private fitCheck = 0;
+  private refit(): void {
+    this.fitH = this.box.clientHeight;
+    fitText(this.line, { max: 22, min: 3, box: this.box, h: 0.84 });
+  }
+  resize(): void {
+    this.refit();
+    super.resize();
+  }
+  protected onTick(dt: number): void {
+    // the stage can lay out after the first fit (box was 0 tall): refit once it has a size
+    if ((this.fitCheck += dt) > 0.5) {
+      this.fitCheck = 0;
+      if (this.box.clientHeight !== this.fitH) this.refit();
     }
-    // waveform canvas
-    const fc = this.fc;
-    fc.sync();
-    const g = fc.g;
-    const { w, h: hh } = fc;
-    g.clearRect(0, 0, w, hh);
-    const p = this.ctx.palette;
-    const [ar, ag, ab] = parseHex(p.accent).map((q) => Math.round(q * 255));
-    const [fr, fg, fb] = parseHex(p.fg).map((q) => Math.round(q * 255));
-    const mid = hh * 0.72;
-    const amp = hh * 0.16;
-    const N = this.preview ? 48 : 128;
-    const yAt = (k: number, ph: number) => {
-      const x = k / N;
-      const bin = Math.floor((0.5 - Math.abs(x - 0.5)) * 2 * 31);
-      const v = spec[bin] ?? 0;
-      const env = Math.sin(x * Math.PI);
-      return mid + Math.sin(x * 22 + t * 3 + ph) * v * amp * env + Math.sin(x * 7 - t * 1.3 + ph) * amp * 0.25 * env * (0.4 + a.energy);
-    };
-    // mirrored bars
-    const bw = w / N;
-    for (let k = 0; k < N; k++) {
-      const x = k / N;
-      const bin = Math.floor((0.5 - Math.abs(x - 0.5)) * 2 * 31);
-      const v = (spec[bin] ?? 0) * Math.sin(x * Math.PI);
-      const bh2 = v * hh * 0.12;
-      g.fillStyle = `rgba(${fr},${fg},${fb},${(0.06 + v * 0.12).toFixed(3)})`;
-      g.fillRect(k * bw + bw * 0.2, mid - bh2, bw * 0.6, bh2 * 2);
-    }
-    for (let layer = 0; layer < 3; layer++) {
-      g.beginPath();
-      for (let k = 0; k <= N; k++) {
-        const y = yAt(k, layer * 1.7);
-        if (k === 0) g.moveTo(0, y);
-        else g.lineTo((k / N) * w, y);
-      }
-      g.lineWidth = Math.max(1, w * (layer === 0 ? 0.0028 : 0.0012));
-      g.strokeStyle = layer === 0 ? `rgba(${ar},${ag},${ab},${0.9})` : `rgba(${fr},${fg},${fb},${0.25})`;
-      if (layer === 0 && !this.preview) {
-        g.shadowColor = `rgba(${ar},${ag},${ab},.9)`;
-        g.shadowBlur = w * 0.01 * (1 + a.pulse);
-      }
-      g.stroke();
-      g.shadowBlur = 0;
+    const a = this.audio;
+    const amt = Math.min(1, this.amt);
+    const la = this.lineAge();
+    const wa = this.wordAge();
+    for (let i = 0; i < this.letters.length; i++) {
+      const L = this.letters[i];
+      const target = Math.min(1, (a.spectrum[L.band] ?? 0) * 1.3);
+      L.lv += (target - L.lv) * (1 - Math.exp(-dt * (target > L.lv ? 30 : 9)));
+      const cur = L.w === this.wi;
+      const gain = cur ? 0.42 : L.w < this.wi ? 0.16 : 0.07;
+      // letters rise out of the floor when the line arrives, the sung word pops
+      const rise = E.outBack((la - i * 0.012) / 0.34, 2);
+      const pop = cur ? 1 + Math.sin(Math.min(1, wa / 0.35) * Math.PI) * 0.22 : 1;
+      const sy = Math.max(0.02, rise * (1 + L.lv * gain) * pop);
+      const sx = cur ? 1 + this.hit * 0.04 * amt : 1;
+      L.el.style.transform = `scale(${sx.toFixed(3)},${(1 + (sy - 1) * Math.max(0.2, amt)).toFixed(4)})`;
     }
   }
 }
 
 export const waveform = def(
-  { id: 'waveform', name: 'Waveform', vibes: ['hype'], description: 'The letters of the line ride the live music like a wave, over a glowing oscilloscope.', swatch: ['#0a0a12', '#ffffff', '#ff3d6e'] },
+  { id: 'waveform', name: 'Equalizer', vibes: ['hype'], description: 'The whole line set huge, every letter a level meter that jumps with its frequency band.', swatch: ['#16102a', '#fff4ea', '#ffb000'] },
   Waveform,
 );

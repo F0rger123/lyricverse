@@ -1,69 +1,144 @@
-import { Base, def, type Changed } from '../base';
+import { def, type Changed } from '../base';
+import { contrast } from '../color';
 import type { StyleContext } from '../types';
-import { esc, fitText, FONT, h, retrigger } from '../util';
+import { esc, FONT, h, hash, noiseUrl } from '../util';
+import { E, Kinetic, measure } from './kit';
 
+/**
+ * Label maker (id kept as 'hologram' so saved settings still work): the line is punched letter
+ * by letter into glossy embossing tape that feeds out of the machine with a jerk per letter.
+ * A new line snips the tape and it drops away.
+ */
 const CSS = `
-.lv-hologram{--hc:color-mix(in oklab,var(--ac) 55%,#7ff6ff);background:radial-gradient(90% 70% at 50% 85%,color-mix(in oklab,var(--hc) 12%,var(--bg)),var(--bg) 70%);perspective:calc(90*var(--u))}
-.lv-hologram .hg-floor{position:absolute;left:-20%;right:-20%;bottom:-30%;height:60%;background-image:linear-gradient(color-mix(in oklab,var(--hc) 30%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in oklab,var(--hc) 30%,transparent) 1px,transparent 1px);background-size:calc(5*var(--u)) calc(5*var(--u));transform:rotateX(72deg);transform-origin:50% 0;-webkit-mask-image:radial-gradient(60% 70% at 50% 20%,#000,transparent);mask-image:radial-gradient(60% 70% at 50% 20%,#000,transparent);opacity:.5;animation:hgFloor calc(6s / var(--m)) linear infinite}
-@keyframes hgFloor{to{background-position:0 calc(5*var(--u))}}
-.lv-hologram .hg-cone{position:absolute;left:50%;bottom:14%;width:70%;height:72%;transform:translateX(-50%);clip-path:polygon(46% 100%,54% 100%,100% 0,0 0);background:linear-gradient(0deg,color-mix(in oklab,var(--hc) 55%,transparent),color-mix(in oklab,var(--hc) 6%,transparent) 85%);opacity:calc(.35 + var(--pulse)*.25);mix-blend-mode:screen;filter:blur(calc(.4*var(--u)))}
-.lv-hologram .hg-base{position:absolute;left:50%;bottom:10%;width:calc(26*var(--u));height:calc(5*var(--u));transform:translateX(-50%);border-radius:50%;background:radial-gradient(closest-side,#fff,var(--hc) 35%,transparent);opacity:calc(.7 + var(--pulse)*.3);box-shadow:0 0 calc(6*var(--u)) var(--hc)}
-.lv-hologram .hg-ring{position:absolute;left:50%;bottom:9.2%;width:calc(36*var(--u));height:calc(7*var(--u));margin-left:calc(-18*var(--u));border-radius:50%;border:calc(.25*var(--u)) dashed var(--hc);opacity:.6;animation:hgRing calc(10s / var(--m)) linear infinite}
-@keyframes hgRing{to{transform:rotate(360deg)}}
-.lv-hologram .hg-plane{position:absolute;left:8%;right:8%;top:12%;bottom:30%;transform:rotateX(14deg) rotateY(calc(var(--sway,0)*1deg));transform-style:preserve-3d;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
-.lv-hologram .hg-line{font-family:var(--lv-font,${FONT.wide});font-weight:700;line-height:1.05;letter-spacing:-.01em;color:color-mix(in oklab,var(--hc) 70%,#fff);text-wrap:balance;
-  text-shadow:0 0 calc(1*var(--u)) var(--hc),0 0 calc(4*var(--u)) color-mix(in oklab,var(--hc) 60%,transparent);
-  -webkit-mask-image:repeating-linear-gradient(0deg,#000 0 2px,rgba(0,0,0,.55) 2px 4px);mask-image:repeating-linear-gradient(0deg,#000 0 2px,rgba(0,0,0,.55) 2px 4px)}
-.lv-hologram .hg-line span{transition:opacity .2s}
-.lv-hologram .hg-line .up{opacity:.2}
-.lv-hologram .hg-line .now{color:#fff}
-.lv-hologram .hg-line.flick{animation:hgFlick .5s steps(1)}
-@keyframes hgFlick{0%{opacity:.2;transform:skewX(8deg)}12%{opacity:1;transform:none}24%{opacity:.4;transform:translateX(1%)}36%{opacity:1;transform:none}}
-.lv-hologram .hg-sub{margin-top:calc(2*var(--u));font-family:${FONT.mono};font-size:calc(1.5*var(--t));letter-spacing:.25em;text-transform:uppercase;color:var(--hc);opacity:.7}
-.lv-hologram .hg-scan{position:absolute;left:0;right:0;height:12%;background:linear-gradient(180deg,transparent,color-mix(in oklab,var(--hc) 12%,transparent),transparent);mix-blend-mode:screen;animation:hgScan calc(3.2s / var(--m)) linear infinite;pointer-events:none}
-@keyframes hgScan{from{top:14%}to{top:62%}}
-.lv-hologram .hg-hud{position:absolute;left:4%;top:5%;font-family:${FONT.mono};font-size:calc(1.1*var(--u));letter-spacing:.2em;color:var(--hc);opacity:.75;text-transform:uppercase;line-height:1.7}
-.lv-hologram .hg-hud2{left:auto;right:4%;text-align:right}
+.lv-hologram .lb-desk{position:absolute;inset:0;background-image:${noiseUrl(0.8, 200, 3, 0.12)};background-size:200px 200px}
+.lv-hologram .lb-feed{position:absolute;right:24%;top:50%;height:0;will-change:transform}
+.lv-hologram .lb-tape{position:absolute;right:0;top:0;transform:translateY(-50%);display:flex;align-items:center;height:1.42em;padding:0 .28em 0 .5em;white-space:nowrap;font-family:var(--lv-font,${FONT.heavy});text-transform:uppercase;line-height:1;background:linear-gradient(180deg,color-mix(in oklab,var(--tp) 70%,#fff) 0,var(--tp) 14%,var(--tp) 70%,color-mix(in oklab,var(--tp) 75%,#000) 100%);box-shadow:0 .06em .12em rgba(0,0,0,.35);clip-path:polygon(.18em 0,100% 0,100% 100%,0 100%,.12em 50%,0 0)}
+.lv-hologram .lb-tape::after{content:"";position:absolute;inset:0;background-image:${noiseUrl(1.6, 120, 1, 0.1)};background-size:120px 120px;mix-blend-mode:overlay;pointer-events:none}
+.lv-hologram .lb-l{display:inline-block;color:var(--lt);text-shadow:0 .035em 0 rgba(0,0,0,.4),0 -.02em 0 rgba(255,255,255,.35);white-space:pre}
+.lv-hologram .lb-l.sp{width:.32em}
+.lv-hologram .lb-gun{position:absolute;right:-6%;top:50%;width:30%;height:44%;transform:translateY(-50%);border-radius:calc(4*var(--u)) 0 0 calc(4*var(--u));background:linear-gradient(180deg,color-mix(in oklab,var(--gun) 88%,#fff),var(--gun) 30%,color-mix(in oklab,var(--gun) 80%,#000));box-shadow:0 calc(1*var(--u)) calc(2.5*var(--u)) rgba(0,0,0,.4)}
+.lv-hologram .lb-gun::before{content:"";position:absolute;left:0;top:50%;width:calc(1.5*var(--u));height:calc(22*var(--u)*var(--ts,1));transform:translateY(-50%);background:#0c0c0c;border-radius:0 calc(.6*var(--u)) calc(.6*var(--u)) 0}
+.lv-hologram .lb-gun::after{content:"";position:absolute;left:32%;top:50%;width:calc(12*var(--u));height:calc(12*var(--u));transform:translateY(-50%);border-radius:50%;background:repeating-conic-gradient(from 0deg,color-mix(in oklab,var(--gun) 70%,#000) 0 6deg,color-mix(in oklab,var(--gun) 92%,#fff) 6deg 12deg);box-shadow:inset 0 0 0 calc(.8*var(--u)) color-mix(in oklab,var(--gun) 80%,#000)}
+.lv-hologram .lb-by{position:absolute;left:6%;bottom:9%;font-family:${FONT.grotesk};font-weight:700;font-size:calc(2.5*var(--t));color:var(--fg)}
 `;
 
-class Hologram extends Base {
-  line: HTMLElement;
-  sub: HTMLElement;
-  plane: HTMLElement;
-  hud: HTMLElement;
-  hud2: HTMLElement;
+interface Strip {
+  feed: HTMLElement;
+  tape: HTMLElement;
+  text: string[];
+  punched: number;
+  cutAt: number;
+}
+
+class Hologram extends Kinetic {
+  desk: HTMLElement;
+  gun: HTMLElement;
+  by: HTMLElement;
+  strip: Strip | null = null;
+  dropping: Strip[] = [];
+  shownLine = '';
+  target = 0;
+  lastPunch = -99;
+  shift = 0;
+  px = 40;
+  n = 0;
   constructor(root: HTMLElement, ctx: StyleContext) {
     super(root, ctx, 'hologram', CSS);
-    h('div', 'hg-floor lv-bgx', this.el);
-    h('div', 'hg-cone', this.el);
-    h('div', 'hg-ring', this.el);
-    h('div', 'hg-base', this.el);
-    this.plane = h('div', 'hg-plane', this.el);
-    this.line = h('div', 'hg-line', this.plane);
-    this.sub = h('div', 'hg-sub', this.plane);
-    h('div', 'hg-scan', this.el);
-    this.hud = h('div', 'hg-hud', this.el);
-    this.hud2 = h('div', 'hg-hud hg-hud2', this.el);
+    this.desk = h('div', 'lb-desk lv-bgx', this.el);
+    this.gun = h('div', 'lb-gun', this.el);
+    this.by = h('div', 'lb-by', this.el);
+    this.onContext();
+  }
+  protected onContext(): void {
+    const p = this.ctx.palette;
+    this.el.style.setProperty('--gun', contrast(p.bg, '#000') > 8 ? '#2a2a2e' : '#dedad2');
+  }
+  tapeColor(): [string, string] {
+    const p = this.ctx.palette;
+    const tp = [p.accent, p.colors[1] ?? p.accent, p.colors[2] ?? p.accent][this.n % 3];
+    const lt = contrast('#f6f4ee', tp) >= contrast('#151515', tp) ? '#f6f4ee' : '#151515';
+    return [tp, lt];
   }
   render(c: Changed): void {
     const m = this.model();
-    if (c.line || c.word || !this.line.innerHTML) {
-      if (m.mode === 'title') this.line.innerHTML = `<span class="now">${esc(m.title)}</span>`;
-      else this.line.innerHTML = m.words.map((w, i) => `<span class="${i > m.wi ? 'up' : i === m.wi ? 'now' : ''}">${esc(w)}</span>`).join(' ');
-      this.sub.textContent = m.mode === 'title' ? m.artist : m.next;
-      if (c.line) retrigger(this.line, 'flick');
+    const title = m.mode === 'title';
+    const lk = title ? `T|${m.title}` : `L|${m.li}`;
+    const text = this.tx(title ? m.title : m.words.join(' '));
+    this.by.textContent = title ? m.artist : '';
+    if (lk !== this.shownLine) {
+      this.shownLine = lk;
+      if (this.strip) {
+        this.strip.cutAt = this.clk;
+        this.dropping.push(this.strip);
+      }
+      this.n++;
+      const feed = h('div', 'lb-feed', this.el);
+      this.el.insertBefore(feed, this.gun);
+      const tape = h('div', 'lb-tape', feed);
+      const [tp, lt] = this.tapeColor();
+      tape.style.setProperty('--tp', tp);
+      tape.style.setProperty('--lt', lt);
+      const H = this.el.clientHeight || 400;
+      const W = this.el.clientWidth || 700;
+      const ts = this.ctx.look.textScale || 1;
+      this.px = Math.min(H * 0.16, W * 0.09) * ts;
+      tape.style.fontSize = `${this.px}px`;
+      this.strip = { feed, tape, text: [...text], punched: 0, cutAt: -1 };
+      this.target = 0;
+      this.shift = 0;
     }
-    this.hud.innerHTML = `Transmission<br>${esc(m.title)}`;
-    this.hud2.innerHTML = `${m.mode === 'lyric' ? `Line ${String(m.li + 1).padStart(3, '0')}` : esc(m.tag || 'Standby')}<br>${esc(m.artist)}`;
-    fitText(this.line, { max: m.mode === 'title' ? 8 : 6.5, min: 2.2, h: 0.78 });
+    // punch up to the end of the current word
+    if (this.strip) {
+      const ws = text.split(' ');
+      const upto = title ? text.length : ws.slice(0, Math.max(0, m.wi) + 1).join(' ').length;
+      if (upto > this.target) {
+        this.target = upto;
+        this.mark({ line: c.line, word: true });
+      }
+    }
   }
-  protected onTick(_dt: number, t: number): void {
-    this.plane.style.setProperty('--sway', (Math.sin(t * 0.5) * 9).toFixed(2));
-    if (!this.preview && Math.random() < 0.004) retrigger(this.line, 'flick');
+  punch(): void {
+    const s = this.strip;
+    if (!s || s.punched >= this.target) return;
+    const ch = s.text[s.punched];
+    const sp = h('span', 'lb-l' + (ch === ' ' ? ' sp' : ''), s.tape);
+    sp.innerHTML = ch === ' ' ? ' ' : esc(ch);
+    const k = s.punched;
+    sp.style.transform = `translateY(${((hash(k * 3.3 + this.n) - 0.5) * 0.07).toFixed(3)}em) rotate(${((hash(k * 7.1) - 0.5) * 3).toFixed(2)}deg)`;
+    s.punched++;
+    const w = ch === ' ' ? 0.32 * this.px : measure(ch.toUpperCase(), `400 ${this.px}px ${this.ctx.fontFamily ?? FONT.heavy}`);
+    this.shift += w;
+    this.lastPunch = this.clk;
+  }
+  protected onTick(dt: number): void {
+    const amt = Math.min(1, this.amt);
+    const s = this.strip;
+    if (s) {
+      if (amt < 0.05) while (s.punched < this.target) this.punch();
+      // one letter every ~45ms, each one a little shove
+      else if (s.punched < this.target && this.clk - this.lastPunch > 0.045) this.punch();
+      this.shift *= Math.exp(-dt * 38);
+      const k = E.outCubic((this.clk - this.lastPunch) / 0.07);
+      const kick = (1 - k) * this.px * 0.02;
+      s.feed.style.transform = `translate(${this.shift.toFixed(1)}px,${(-kick).toFixed(2)}px)`;
+    }
+    for (let i = this.dropping.length - 1; i >= 0; i--) {
+      const d = this.dropping[i];
+      const t = amt < 0.05 ? 99 : this.clk - d.cutAt;
+      if (t > 0.9) {
+        d.feed.remove();
+        this.dropping.splice(i, 1);
+        continue;
+      }
+      // the snipped strip drops and swings away
+      const y = E.inQuad(t / 0.9) * 120;
+      d.feed.style.transform = `translate(${(-t * 40).toFixed(1)}px,${y.toFixed(1)}%) translateY(${(E.inQuad(t / 0.9) * 70).toFixed(2)}cqh) rotate(${(-E.inQuad(t / 0.9) * 14).toFixed(2)}deg)`;
+    }
+    this.gun.style.transform = `translateY(-50%) translateX(${(this.clk - this.lastPunch < 0.06 ? 0.4 : 0).toFixed(1)}%)`;
   }
 }
 
 export const hologram = def(
-  { id: 'hologram', name: 'Hologram', vibes: ['chill', 'hype'], description: 'The line is projected as a flickering hologram above a glowing emitter.', swatch: ['#030b12', '#dffcff', '#38e8ff'] },
+  { id: 'hologram', name: 'Label maker', vibes: ['hype', 'paper'], description: 'The line is punched letter by letter into glossy embossing tape that jerks out of the machine.', swatch: ['#ece6da', '#1b1b1b', '#e2231a'] },
   Hologram,
 );

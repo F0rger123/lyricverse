@@ -1,107 +1,188 @@
-import { Base, def, type Changed } from '../base';
+import { def, FitCanvas, type Changed } from '../base';
 import type { AudioState, StyleContext } from '../types';
-import { esc, fitText, FONT, h, hash } from '../util';
+import { FONT } from '../util';
+import { mixHex } from '../color';
+import { E, Kinetic, whenFont } from './kit';
 
-const CSS = `
-.lv-liquid{background:radial-gradient(90% 80% at 50% 40%,color-mix(in oklab,var(--bg) 88%,var(--c2) 12%),var(--bg))}
-.lv-liquid .lq-goo{position:absolute;inset:0}
-.lv-liquid .lq-blob{position:absolute;border-radius:50%;will-change:transform}
-.lv-liquid .lq-word{position:absolute;left:6%;right:6%;top:22%;height:44%;display:flex;align-items:center;justify-content:center}
-.lv-liquid .lq-w{white-space:nowrap;font-family:var(--lv-font,${FONT.display});font-weight:900;font-variation-settings:"opsz" 144,"SOFT" 100;letter-spacing:-.02em;line-height:1;color:var(--fg)}
-.lv-liquid .lq-w b{display:inline-block;font-weight:inherit}
-.lv-liquid .lq-w.in b{animation:lqIn calc(.75s / var(--m)) cubic-bezier(.3,1.4,.4,1) both}
-.lv-liquid .lq-w.out{position:absolute;animation:lqOut calc(.5s / var(--m)) ease-in both}
-@keyframes lqIn{0%{transform:translateY(60%) scale(.2,1.6);opacity:0}60%{opacity:1}100%{transform:none}}
-@keyframes lqOut{to{transform:translateY(40%) scale(1.1,.3);opacity:0}}
-.lv-liquid .lq-line{position:absolute;left:10%;right:10%;bottom:9%;text-align:center;font-family:${FONT.display};font-style:italic;font-weight:400;font-size:calc(2.4*var(--t));color:var(--fg);text-wrap:balance}
-.lv-liquid .lq-line span{opacity:.4}
-.lv-liquid .lq-line span.on{opacity:.9}
-.lv-liquid .lq-line span.cur{opacity:1;color:var(--ac)}
-.lv-liquid .lq-meta{position:absolute;left:4%;top:5%;font-family:${FONT.mono};font-size:calc(1.2*var(--u));letter-spacing:.25em;text-transform:uppercase;color:var(--fg);opacity:.65}
-`;
+/**
+ * Flood: the screen fills with flat liquid color as the line is sung. Letters drop in and
+ * splash; under the waterline they invert. A new line drains the tank.
+ */
 
-class Liquid extends Base {
-  goo: HTMLElement;
-  textGoo: HTMLElement;
-  box: HTMLElement;
-  blobs: { el: HTMLElement; s: number; r: number }[] = [];
-  cur: HTMLElement | null = null;
-  line: HTMLElement;
-  meta: HTMLElement;
-  filt: SVGFEGaussianBlurElement;
-  filt2: SVGFEGaussianBlurElement;
-  kick = 0;
+interface Glyph {
+  ch: string;
+  x: number;
+  w: number;
+}
+
+class Liquid extends Kinetic {
+  cv: FitCanvas;
+  glyphs: Glyph[] = [];
+  oldGlyphs: Glyph[] = [];
+  oldAt = -99;
+  oldSize = 0;
+  size = 100;
+  shown = '';
+  level = 0.12;
+  slosh = 0;
+  by = '';
+  isTitle = false;
+  back = '#888';
   constructor(root: HTMLElement, ctx: StyleContext) {
-    super(root, ctx, 'liquid', CSS);
-    const id = `lqg${this.uid}`;
-    const svgWrap = h('div', '', this.el);
-    svgWrap.innerHTML = `<svg width="0" height="0" style="position:absolute"><defs>
-<filter id="${id}a"><feGaussianBlur in="SourceGraphic" stdDeviation="14"/><feColorMatrix values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 22 -9"/></filter>
-<filter id="${id}b"><feGaussianBlur in="SourceGraphic" stdDeviation="3"/><feColorMatrix values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 18 -7" result="g"/><feComposite in="SourceGraphic" in2="g" operator="atop"/></filter></defs></svg>`;
-    const fs = svgWrap.querySelectorAll('feGaussianBlur');
-    this.filt = fs[0] as SVGFEGaussianBlurElement;
-    this.filt2 = fs[1] as SVGFEGaussianBlurElement;
-    this.goo = h('div', 'lq-goo lv-bgx', this.el);
-    this.goo.style.filter = `url(#${id}a)`;
-    const n = this.preview ? 6 : 11;
-    for (let i = 0; i < n; i++) {
-      const el = h('div', 'lq-blob', this.goo);
-      const s = 8 + hash(i * 3.1) * 22;
-      el.style.width = el.style.height = `calc(${s.toFixed(1)}*var(--u))`;
-      el.style.background = `var(--c${(i % 4) + 1})`;
-      el.style.left = `calc(${(-s / 2).toFixed(1)}*var(--u))`;
-      el.style.top = `calc(${(-s / 2).toFixed(1)}*var(--u))`;
-      el.style.opacity = '.85';
-      this.blobs.push({ el, s, r: hash(i + 7) });
-    }
-    this.textGoo = h('div', 'lq-goo', this.el);
-    this.textGoo.style.filter = `url(#${id}b)`;
-    this.box = h('div', 'lq-word', this.textGoo);
-    this.line = h('div', 'lq-line', this.el);
-    this.meta = h('div', 'lq-meta', this.el);
+    super(root, ctx, 'liquid');
+    this.cv = new FitCanvas(this.el, '', 1);
+    this.onContext();
+  }
+  protected onContext(): void {
+    const p = this.ctx.palette;
+    this.back = mixHex(p.accent, p.bg, 0.45);
+    whenFont(this.font(100), () => !this.destroyed && this.layout(true));
+  }
+  font(px: number): string {
+    return `800 ${px}px ${this.ctx.fontFamily ?? FONT.grotesk}`;
   }
   render(c: Changed): void {
     const m = this.model();
-    const word = this.tx(m.wi >= 0 ? m.words[m.wi] : m.words[0] ?? '');
-    if (c.word || !this.cur) {
-      if (this.cur) {
-        const o = this.cur;
-        o.classList.remove('in');
-        o.classList.add('out');
-        setTimeout(() => o.remove(), 600);
-      }
-      const w = h('div', 'lq-w in', this.box);
-      w.innerHTML = [...word].map((ch, i) => `<b style="animation-delay:calc(${(i * 0.045).toFixed(3)}s / var(--m))">${ch === ' ' ? '&nbsp;' : esc(ch)}</b>`).join('');
-      this.cur = w;
+    this.isTitle = m.mode === 'title';
+    const text = this.tx(this.isTitle ? m.title : m.words[Math.max(0, m.wi)] ?? '');
+    const key = this.isTitle ? `T|${m.title}` : `${m.li}|${m.wi}|${text}`;
+    this.by = this.isTitle ? m.artist : '';
+    if (key !== this.shown) {
+      this.shown = key;
+      this.oldGlyphs = this.glyphs;
+      this.oldSize = this.size;
+      this.oldAt = this.clk;
+      this.text = text;
+      this.layout(false);
+      this.mark({ line: c.line, word: true });
+      if (c.line) this.slosh = Math.min(1.2, this.slosh + 0.6);
+    } else this.layout(false);
+  }
+  text = '';
+  layout(force: boolean): void {
+    this.cv.sync();
+    const W = this.cv.w;
+    const H = this.cv.h;
+    const g = this.cv.g;
+    g.font = this.font(100);
+    const w100 = Math.max(1, g.measureText(this.text).width);
+    const ts = this.ctx.look.textScale || 1;
+    this.size = Math.min(H * (this.isTitle ? 0.2 : 0.36) * ts, ((W * 0.88) / w100) * 100);
+    g.font = this.font(this.size);
+    const total = g.measureText(this.text).width;
+    let x = (W - total) / 2;
+    const out: Glyph[] = [];
+    let acc = '';
+    for (const ch of this.text) {
+      const before = g.measureText(acc).width;
+      acc += ch;
+      const after = g.measureText(acc).width;
+      out.push({ ch, x: x + before, w: after - before });
     }
-    fitText(this.cur, { max: 17, min: 3, box: this.box });
-    const W = this.el.clientWidth || 1;
-    this.filt.setAttribute('stdDeviation', String(Math.max(2, W * 0.011)));
-    this.filt2.setAttribute('stdDeviation', String(Math.max(0.6, W * 0.0022)));
-    if (m.mode === 'lyric') this.line.innerHTML = m.words.map((w, i) => `<span class="${i < m.wi ? 'on' : i === m.wi ? 'cur' : ''}">${esc(w)}</span>`).join(' ');
-    else this.line.innerHTML = `<span class="on">${esc(m.artist)}</span>`;
-    this.meta.textContent = m.mode === 'lyric' ? m.title : `${m.tag || 'Now playing'} · ${m.title}`;
+    void force;
+    this.glyphs = out;
   }
   protected onBeat(s: number): void {
-    this.kick = Math.max(this.kick, s);
+    this.slosh = Math.min(1.2, this.slosh + s * (this.calm ? 0.25 : 0.4));
   }
-  protected onTick(dt: number, t: number, a: AudioState): void {
-    this.kick *= Math.exp(-dt * 4);
-    const W = this.el.clientWidth;
-    const H = this.el.clientHeight;
-    const u = Math.min(W, H * 1.7778) / 100;
-    this.blobs.forEach((b, i) => {
-      const sp = 0.12 + b.r * 0.2;
-      const x = W * (0.5 + 0.42 * Math.sin(t * sp + i * 2.1) * Math.cos(t * sp * 0.6 + i));
-      const y = H * (0.55 + 0.38 * Math.sin(t * sp * 1.3 + i * 1.3));
-      const sc = 1 + this.kick * 0.25 * (i % 2 ? 1 : 0.5) + a.bass * 0.15;
-      b.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${sc.toFixed(3)})`;
-    });
-    void u;
+  protected onTick(dt: number, _t: number, a: AudioState): void {
+    if (this.cv.sync()) this.layout(true);
+    const W = this.cv.w;
+    const H = this.cv.h;
+    const g = this.cv.g;
+    const p = this.ctx.palette;
+    const amt = Math.max(0.1, Math.min(1, this.amt));
+    // water level follows the line: drains on a new line, rises as it is sung
+    const target = this.isTitle ? 0.3 + a.bass * 0.04 : 0.1 + this.lineProgress() * 0.8;
+    const rate = target < this.level ? 5 : 2.2;
+    this.level += (target - this.level) * (1 - Math.exp(-dt * rate));
+    this.slosh *= Math.exp(-dt * 1.6);
+    const tt = this.clk * amt;
+    const A = H * (0.012 + this.slosh * 0.035) * amt;
+    const base = H * (1 - this.level);
+    const wave = (x: number) => base + Math.sin(x / W * 7.5 + tt * 2.1) * A + Math.sin(x / W * 13 - tt * 3.3) * A * 0.45;
+
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.fillStyle = p.bg;
+    g.fillRect(0, 0, W, H);
+    // back wave for depth
+    g.beginPath();
+    g.moveTo(0, H);
+    const st0 = this.preview ? 12 : 32;
+    for (let i = 0; i <= st0; i++) {
+      const x = (i / st0) * W;
+      g.lineTo(x, base - H * 0.035 + Math.sin(x / W * 5.2 - tt * 1.5 + 2) * A * 1.3 + Math.sin(x / W * 11 + tt * 2.6) * A * 0.4);
+    }
+    g.lineTo(W, H);
+    g.closePath();
+    g.fillStyle = this.back;
+    g.fill();
+    // dry text
+    this.drawText(g, p.fg, H, wave);
+    // liquid body
+    g.save();
+    g.beginPath();
+    g.moveTo(0, H);
+    const steps = this.preview ? 16 : 48;
+    for (let i = 0; i <= steps; i++) {
+      const x = (i / steps) * W;
+      g.lineTo(x, wave(x));
+    }
+    g.lineTo(W, H);
+    g.closePath();
+    g.fillStyle = p.accent;
+    g.fill();
+    g.clip();
+    this.drawText(g, p.bg, H, wave);
+    g.restore();
+    if (this.by) {
+      g.font = `700 ${Math.round(H * 0.045 * (this.ctx.look.textScale || 1))}px ${FONT.grotesk}`;
+      g.textAlign = 'center';
+      g.textBaseline = 'alphabetic';
+      const y = H * 0.8;
+      g.fillStyle = wave(W / 2) < y ? p.bg : p.fg;
+      g.fillText(this.by, W / 2, y);
+      g.textAlign = 'left';
+    }
+  }
+  drawText(g: CanvasRenderingContext2D, color: string, H: number, wave?: (x: number) => number): void {
+    g.fillStyle = color;
+    g.textBaseline = 'alphabetic';
+    const age = this.wordAge();
+    const cy = H * 0.53 + this.size * 0.36;
+    // outgoing word sinks
+    const ot = (this.clk - this.oldAt) / 0.22;
+    if (this.oldGlyphs.length && ot < 1 && this.amt >= 0.05) {
+      g.font = this.font(this.oldSize);
+      g.globalAlpha = (1 - ot) ** 2;
+      for (const gl of this.oldGlyphs) g.fillText(gl.ch, gl.x, cy + E.inCubic(ot) * H * 0.3);
+      g.globalAlpha = 1;
+    }
+    g.font = this.font(this.size);
+    const n = this.glyphs.length;
+    for (let i = 0; i < n; i++) {
+      const gl = this.glyphs[i];
+      const d = (age - i * 0.022) / 0.3;
+      if (d <= 0) continue;
+      const k = E.outBack(d, 2.2);
+      let y = cy - (1 - k) * H * 0.28;
+      // letters under the surface bob with the water
+      if (wave) {
+        const sx = gl.x + gl.w / 2;
+        const depth = wave(sx) - (cy - this.size * 0.36);
+        if (depth < 0) y += Math.sin(this.clk * 2.4 + i * 0.9) * this.size * 0.018 * Math.min(1, this.amt);
+      }
+      const sq = d < 1 ? 1 : 1 + Math.sin(Math.min(1, (d - 1) * 2.5) * Math.PI) * -0.06;
+      g.save();
+      g.translate(gl.x + gl.w / 2, y);
+      g.scale(1 / sq, sq * (1 + this.hit * 0.03));
+      g.fillText(gl.ch, -gl.w / 2, 0);
+      g.restore();
+    }
   }
 }
 
 export const liquid = def(
-  { id: 'liquid', name: 'Liquid', vibes: ['chill'], description: 'Letters melt into place while colored blobs of the album slowly merge and split behind them.', swatch: ['#12091f', '#fff4fb', '#ff6fb5'] },
+  { id: 'liquid', name: 'Flood', vibes: ['hype', 'chill'], description: 'Color floods the screen as each line is sung; letters splash in and invert under the waterline.', swatch: ['#fff1e2', '#17134a', '#2b27ff'] },
   Liquid,
 );

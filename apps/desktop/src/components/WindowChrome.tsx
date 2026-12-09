@@ -25,7 +25,7 @@ export function WindowChrome() {
       document.body.classList.remove('hide-cursor');
       if (cursorTimer.current) clearTimeout(cursorTimer.current);
       cursorTimer.current = setTimeout(() => {
-        if (!getState().panel) document.body.classList.add('hide-cursor');
+        if (!getState().panel && !getState().library) document.body.classList.add('hide-cursor');
       }, 2000);
       if (e.clientY < 110) {
         setShow(true);
@@ -42,7 +42,8 @@ export function WindowChrome() {
     };
   }, []);
 
-  const visible = (show || hover) && !panel;
+  const library = useApp((s) => s.library);
+  const visible = (show || hover) && !panel && !library;
   const styleName = engine.styles.find((s) => s.id === styleId)?.name ?? styleId;
 
   return (
@@ -51,16 +52,16 @@ export function WindowChrome() {
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
     >
-      <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/70 to-transparent" />
+      <div className="absolute inset-x-0 top-0 h-16 border-b border-line bg-navy/85 backdrop-blur-xl" />
       <div data-tauri-drag-region className="relative flex h-16 items-center gap-3 px-5">
         <div data-tauri-drag-region className="flex items-center gap-2.5">
-          <span className="grid h-8 w-8 place-items-center rounded-xl bg-lime font-display text-[17px] font-black text-night italic">L</span>
+          <span className="grid h-8 w-8 place-items-center rounded-xl bg-accent font-display text-[17px] font-black text-navy italic">L</span>
           <span data-tauri-drag-region className="font-display text-[18px] font-black tracking-[-0.02em] italic">
             Lyricverse
           </span>
         </div>
 
-        <div data-tauri-drag-region className="mx-auto flex items-center gap-1 rounded-full border border-white/10 bg-black/40 p-1 backdrop-blur-xl">
+        <div data-tauri-drag-region className="mx-auto flex items-center gap-1 rounded-full border border-line bg-panel p-1">
           <BarBtn label="Previous style" onClick={() => engine.step(-1)} icon="left" />
           <button onClick={() => openPanel('styles')} className="min-w-[140px] rounded-full px-3 py-1 text-center text-[13px] font-semibold text-ink/90 hover:bg-white/10">
             {styleName}
@@ -97,7 +98,7 @@ function BarBtn({ icon, label, onClick, danger, filled }: { icon: string; label:
       aria-label={label}
       title={label}
       onClick={onClick}
-      className={`grid h-9 w-9 place-items-center rounded-full text-ink/85 transition-all duration-200 hover:text-ink ${danger ? 'hover:bg-[#ff4f6a]' : 'hover:bg-white/12'}`}
+      className={`grid h-9 w-9 place-items-center rounded-full text-ink/85 transition-all duration-200 hover:text-ink ${danger ? 'hover:bg-danger/80 hover:text-navy' : 'hover:bg-white/12'}`}
     >
       <Icon name={icon} size={17} stroke={2} filled={filled} />
     </button>

@@ -1,90 +1,122 @@
-import { Base, def, type Changed } from '../base';
+import { def, type Changed } from '../base';
+import { contrast } from '../color';
 import type { StyleContext } from '../types';
-import { esc, fitText, FONT, h } from '../util';
+import { fitText, FONT, h } from '../util';
+import { E, Kinetic } from './kit';
 
+/**
+ * Prism (id kept as 'orbit' so saved settings still work): a huge four-sided rolling sign.
+ * Every new word is on the next face and the prism rolls up to it with a heavy overshoot,
+ * each face a different flat color, shaded by its angle to the light. Four CSS 3D faces only.
+ */
 const CSS = `
-.lv-orbit{background:radial-gradient(70% 70% at 50% 42%,color-mix(in oklab,var(--c1) 22%,var(--bg)),var(--bg) 70%)}
-.lv-orbit .ob-sys{position:absolute;left:50%;top:40%;width:0;height:0}
-.lv-orbit .ob-disc{position:absolute;left:calc(-14*var(--u));top:calc(-14*var(--u));width:calc(28*var(--u));height:calc(28*var(--u));border-radius:50%;z-index:50;
-  background:radial-gradient(circle,var(--bg) 0 7%,transparent 7.5%),repeating-radial-gradient(circle,rgba(0,0,0,.18) 0 1px,transparent 1px 4px),conic-gradient(from var(--spin,0deg),var(--c1),var(--c2),var(--c3),var(--c4),var(--c1));
-  box-shadow:0 0 calc(8*var(--u)) color-mix(in oklab,var(--c1) 45%,transparent),inset 0 0 calc(3*var(--u)) rgba(0,0,0,.4);transform:scale(calc(1 + var(--pulse)*.05))}
-.lv-orbit .ob-disc::after{content:"";position:absolute;inset:0;border-radius:50%;background:linear-gradient(135deg,rgba(255,255,255,.25),transparent 40%,transparent 60%,rgba(255,255,255,.12))}
-.lv-orbit .ob-ring{position:absolute;left:calc(-42*var(--u));top:calc(-12*var(--u));width:calc(84*var(--u));height:calc(24*var(--u));border-radius:50%;border:1px solid color-mix(in oklab,var(--fg) 18%,transparent);transform:rotate(-8deg)}
-.lv-orbit .ob-w{position:absolute;left:0;top:0;white-space:nowrap;font-family:var(--lv-font,${FONT.display});font-weight:600;font-variation-settings:"opsz" 72;font-size:calc(2.6*var(--t));color:var(--fg);will-change:transform,opacity}
-.lv-orbit .ob-w.now{color:var(--ac);font-weight:800;text-shadow:0 0 calc(1.5*var(--u)) color-mix(in oklab,var(--ac) 50%,transparent)}
-.lv-orbit .ob-big{position:absolute;left:8%;right:8%;bottom:9%;height:20%;display:flex;align-items:center;justify-content:center}
-.lv-orbit .ob-big b{white-space:nowrap;font-family:var(--lv-font,${FONT.display});font-style:italic;font-weight:900;font-variation-settings:"opsz" 144;line-height:1;letter-spacing:-.03em;color:var(--fg)}
-.lv-orbit .ob-big b.new{animation:obIn .5s cubic-bezier(.2,1.3,.4,1)}
-@keyframes obIn{from{opacity:0;transform:translateY(-40%) scale(.6)}}
-.lv-orbit .ob-meta{position:absolute;left:4%;top:5%;font-family:${FONT.mono};font-size:calc(1.15*var(--u));letter-spacing:.25em;text-transform:uppercase;color:var(--fg);opacity:.6;line-height:1.7}
+.lv-orbit .pr-scene{position:absolute;left:5%;right:5%;top:50%;height:calc(var(--fh)*1px);margin-top:calc(var(--fh)*-.5px);perspective:calc(var(--fh)*6px)}
+.lv-orbit .pr-box{position:absolute;inset:0;transform-style:preserve-3d;will-change:transform}
+.lv-orbit .pr-f{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;backface-visibility:hidden;overflow:hidden}
+.lv-orbit .pr-f::after{content:"";position:absolute;inset:0;background:#000;opacity:var(--sh,0);pointer-events:none}
+.lv-orbit .pr-wb{position:relative;width:92%;height:84%;display:flex;align-items:center;justify-content:center}
+.lv-orbit .pr-w{font-family:var(--lv-font,${FONT.tall});text-transform:uppercase;line-height:.9;letter-spacing:.005em;white-space:nowrap;text-align:center}
+.lv-orbit .pr-w.title{white-space:normal;text-wrap:balance}
+.lv-orbit .pr-by{position:absolute;left:0;right:0;bottom:8%;text-align:center;font-family:${FONT.grotesk};font-weight:700;font-size:calc(2.4*var(--t));color:var(--fg)}
 `;
 
-class Orbit extends Base {
-  sys: HTMLElement;
-  disc: HTMLElement;
-  big: HTMLElement;
-  meta: HTMLElement;
-  ws: HTMLElement[] = [];
-  wi = -1;
+interface Face {
+  el: HTMLElement;
+  wb: HTMLElement;
+  w: HTMLElement;
+}
+
+class Orbit extends Kinetic {
+  scene: HTMLElement;
+  box: HTMLElement;
+  by: HTMLElement;
+  faces: Face[] = [];
+  n = 0;
+  from = 0;
+  shown = '';
+  fh = 300;
   constructor(root: HTMLElement, ctx: StyleContext) {
     super(root, ctx, 'orbit', CSS);
-    this.sys = h('div', 'ob-sys', this.el);
-    h('div', 'ob-ring', this.sys);
-    this.disc = h('div', 'ob-disc', this.sys);
-    const bb = h('div', 'ob-big', this.el);
-    this.big = h('b', '', bb);
-    this.meta = h('div', 'ob-meta', this.el);
+    this.scene = h('div', 'pr-scene', this.el);
+    this.box = h('div', 'pr-box', this.scene);
+    for (let i = 0; i < 4; i++) {
+      const el = h('div', 'pr-f', this.box);
+      const wb = h('div', 'pr-wb', el);
+      const w = h('div', 'pr-w', wb);
+      this.faces.push({ el, wb, w });
+    }
+    this.by = h('div', 'pr-by', this.el);
+    this.layout();
+    this.paint();
+  }
+  layout(): void {
+    const H = this.el.clientHeight || 400;
+    const W = this.el.clientWidth || 700;
+    this.fh = Math.min(H * 0.42, W * 0.3);
+    this.el.style.setProperty('--fh', String(Math.round(this.fh)));
+    this.faces.forEach((f, i) => (f.el.style.transform = `rotateX(${i * 90}deg) translateZ(${(this.fh / 2).toFixed(1)}px)`));
+  }
+  paint(): void {
+    const p = this.ctx.palette;
+    const fills = [p.accent, p.fg, p.colors[1] ?? p.accent, p.colors[2] ?? p.fg];
+    this.faces.forEach((f, i) => {
+      const bg = fills[i];
+      f.el.style.background = bg;
+      f.w.style.color = contrast(p.bg, bg) >= contrast(p.fg, bg) ? p.bg : p.fg;
+    });
+  }
+  protected onContext(): void {
+    this.paint();
+  }
+  resize(): void {
+    this.layout();
+    super.resize();
   }
   render(c: Changed): void {
     const m = this.model();
-    let src = m.words;
-    if (m.mode === 'title') src = m.words.concat(m.artist ? m.artist.split(/\s+/) : []);
-    else if (m.next) src = m.words.concat(['·'], m.next.split(/\s+/));
-    src = src.slice(0, this.preview ? 10 : 18);
-    if (c.line || this.ws.length !== src.length) {
-      this.ws.forEach((w) => w.remove());
-      this.ws = src.map((w) => h('span', 'ob-w', this.sys, w));
-    }
-    this.wi = m.wi;
-    this.ws.forEach((w, i) => w.classList.toggle('now', m.mode === 'lyric' && i === m.wi));
-    const bw = m.words[Math.max(0, m.wi)] ?? m.title;
-    if (c.word || this.big.textContent !== bw) {
-      this.big.textContent = m.mode === 'title' ? m.title : bw;
-      if (c.word) {
-        this.big.classList.remove('new');
-        void this.big.offsetWidth;
-        this.big.classList.add('new');
+    const title = m.mode === 'title';
+    const text = title ? m.title : m.words[Math.max(0, m.wi)] ?? '';
+    const key = title ? `T|${m.title}` : `${m.li}|${m.wi}`;
+    const first = !this.shown;
+    if (key !== this.shown) {
+      this.shown = key;
+      if (!first) {
+        this.from = this.angle();
+        this.n++;
+        // only the face rolling away keeps its word; the rest go blank
+        const keep = (((this.n - 1) % 4) + 4) % 4;
+        this.faces.forEach((fc, i) => i !== keep && (fc.w.textContent = ''));
       }
+      this.mark({ line: c.line, word: true });
     }
-    fitText(this.big, { max: 11, min: 2 });
-    this.meta.innerHTML = `${esc(m.title)}<br>${esc(m.artist)}${m.mode === 'title' && m.tag ? '<br>' + esc(m.tag) : ''}`;
+    // faces are numbered by rotation: after n rolls, face (n mod 4) points at the viewer
+    const f = this.faces[((this.n % 4) + 4) % 4];
+    f.w.className = 'pr-w' + (title ? ' title' : '');
+    f.w.textContent = text;
+    fitText(f.w, title ? { max: 12, min: 2, box: f.wb } : { max: 30, min: 3, box: f.wb, w: 1, h: 0.98 });
+    this.by.textContent = title ? m.artist : '';
   }
-  protected onTick(_dt: number, t: number): void {
-    const n = this.ws.length;
-    if (!n) return;
-    const u = Math.min(this.el.clientWidth / 100, (this.el.clientHeight * 1.7778) / 100);
-    const rx = 40 * u;
-    const ry = 11 * u;
-    const tilt = (-8 * Math.PI) / 180;
-    for (let i = 0; i < n; i++) {
-      const a = t * 0.28 + (i / n) * Math.PI * 2;
-      const x0 = Math.cos(a) * rx;
-      const y0 = Math.sin(a) * ry;
-      const x = x0 * Math.cos(tilt) - y0 * Math.sin(tilt);
-      const y = x0 * Math.sin(tilt) + y0 * Math.cos(tilt);
-      const depth = Math.sin(a); // >0 = front
-      const s = 0.7 + 0.45 * (depth + 1) / 2 + (i === this.wi ? 0.25 : 0);
-      const w = this.ws[i];
-      w.style.transform = `translate(-50%,-50%) translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${s.toFixed(3)})`;
-      w.style.opacity = (0.3 + 0.7 * (depth + 1) / 2).toFixed(3);
-      w.style.zIndex = depth > 0 ? '60' : '10';
-      w.style.filter = depth < -0.3 && !this.preview ? `blur(${((-depth - 0.3) * 0.3 * u).toFixed(2)}px)` : '';
+  angle(): number {
+    const k = this.amt < 0.05 ? 1 : E.outBack(this.wordAge() / 0.5, 2.1);
+    return this.from + (this.n * 90 - this.from) * k;
+  }
+  protected onTick(): void {
+    const a = this.angle();
+    const amt = Math.min(1, this.amt);
+    this.box.style.transform = `translateZ(${(-this.fh / 2).toFixed(1)}px) rotateX(${(-a - 11).toFixed(2)}deg) scale(${(1 + this.hit * 0.02 * amt).toFixed(4)})`;
+    // once the roll has landed, blank the faces that are not in front (the tilt shows their edge)
+    const front = ((this.n % 4) + 4) % 4;
+    if (this.wordAge() > 0.55) for (let i = 0; i < 4; i++) if (i !== front && this.faces[i].w.textContent) this.faces[i].w.textContent = '';
+    // light from above: faces turning down get darker
+    for (let i = 0; i < 4; i++) {
+      const rel = ((((i * 90 - a - 11) % 360) + 540) % 360) - 180;
+      const sh = Math.min(0.75, Math.abs(rel) / 120) * (rel > 0 ? 1 : 0.6);
+      this.faces[i].el.style.setProperty('--sh', sh.toFixed(3));
     }
-    this.disc.style.setProperty('--spin', `${(t * 40) % 360}deg`);
   }
 }
 
 export const orbit = def(
-  { id: 'orbit', name: 'Orbit', vibes: ['chill'], description: 'The words of the line circle a spinning record; the current word lands big below it.', swatch: ['#0b0d1e', '#eef0ff', '#8fd3ff'] },
+  { id: 'orbit', name: 'Prism', vibes: ['hype'], description: 'A huge four-sided rolling sign: every word is on the next face and the prism rolls up to it.', swatch: ['#121212', '#f3efe6', '#ff4d2e'] },
   Orbit,
 );

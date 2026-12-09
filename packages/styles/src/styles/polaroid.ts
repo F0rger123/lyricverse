@@ -1,88 +1,116 @@
-import { Base, def, type Changed } from '../base';
+import { def, type Changed } from '../base';
 import type { StyleContext } from '../types';
-import { esc, fitText, FONT, h, hash, noiseUrl } from '../util';
+import { esc, fitText, FONT, h, hashStr, noiseUrl } from '../util';
+import { E, Kinetic } from './kit';
 
+/**
+ * Instant: every line is a fresh instant photo tossed onto the table. The word being sung is
+ * printed huge in the photo; the whole line is handwritten on the border.
+ */
 const CSS = `
-.lv-polaroid{background:color-mix(in oklab,var(--bg) 82%,#7a5a3a 18%)}
-.lv-polaroid .pl-wall{position:absolute;inset:0;background-image:${noiseUrl(0.55, 220, 4, 0.5)},radial-gradient(120% 90% at 50% 40%,transparent 40%,rgba(0,0,0,.35));background-size:220px 220px,100% 100%;opacity:.55;mix-blend-mode:multiply}
-.lv-polaroid .pl-card{position:absolute;width:calc(29*var(--u));padding:calc(1.4*var(--u)) calc(1.6*var(--u)) 0;background:#f7f4ec;border-radius:calc(.25*var(--u));box-shadow:0 calc(1.2*var(--u)) calc(2.6*var(--u)) rgba(0,0,0,.35),0 calc(.2*var(--u)) calc(.4*var(--u)) rgba(0,0,0,.25);transform:translate(-50%,-50%) rotate(var(--r));transition:opacity .8s,filter .8s}
-.lv-polaroid .pl-card.new{animation:plDrop calc(.7s / var(--m)) cubic-bezier(.2,1.2,.4,1) both}
-@keyframes plDrop{from{transform:translate(-50%,-62%) rotate(calc(var(--r) * -2.5)) scale(1.25);opacity:0;box-shadow:0 calc(6*var(--u)) calc(8*var(--u)) rgba(0,0,0,.3)}to{transform:translate(-50%,-50%) rotate(var(--r));opacity:1}}
-.lv-polaroid .pl-card.old{filter:saturate(.75) brightness(.93)}
-.lv-polaroid .pl-photo{position:relative;aspect-ratio:1/1;overflow:hidden;background:var(--p0)}
-.lv-polaroid .pl-photo i{position:absolute;border-radius:50%;filter:blur(calc(3*var(--u)))}
-.lv-polaroid .pl-photo::after{content:"";position:absolute;inset:0;background:linear-gradient(150deg,rgba(255,255,255,.28),transparent 40%),radial-gradient(90% 90% at 50% 50%,transparent 55%,rgba(0,0,0,.35));mix-blend-mode:soft-light}
-.lv-polaroid .pl-photo b{position:absolute;right:6%;bottom:5%;font-family:${FONT.mono};font-weight:400;font-size:calc(1.05*var(--u));color:#ffb35a;letter-spacing:.08em;text-shadow:0 0 calc(.4*var(--u)) #ff7a1a}
-.lv-polaroid .pl-cap{height:calc(8.6*var(--u));display:flex;align-items:center;justify-content:center;text-align:center;padding:0 calc(.6*var(--u))}
-.lv-polaroid .pl-cap div{font-family:var(--lv-font,${FONT.hand});font-weight:700;line-height:.98;color:#1d2a55;text-wrap:balance}
-.lv-polaroid .pl-cap span{opacity:.18;transition:opacity .25s}
+.lv-polaroid .pl-table{position:absolute;inset:0;background-image:${noiseUrl(0.75, 220, 3, 0.16)};background-size:220px 220px}
+.lv-polaroid .pl-desk{position:absolute;inset:0}
+.lv-polaroid .pl-card{position:absolute;left:50%;top:50%;width:calc(66*var(--u));height:calc(46*var(--u));margin:calc(-23*var(--u)) 0 0 calc(-33*var(--u));background:#f6f3ea;background-image:${noiseUrl(1.1, 160, 2, 0.08)};border-radius:calc(.3*var(--u));box-shadow:0 calc(var(--lift,.4)*var(--u)) calc(var(--lift,.4)*2.4*var(--u)) rgba(0,0,0,.38),0 calc(.15*var(--u)) calc(.3*var(--u)) rgba(0,0,0,.3);will-change:transform}
+.lv-polaroid .pl-ph{position:absolute;left:4.5%;right:4.5%;top:6%;height:72%;background:var(--pc);overflow:hidden;display:flex;align-items:center;justify-content:center;box-shadow:inset 0 0 calc(3*var(--u)) rgba(0,0,0,.28)}
+.lv-polaroid .pl-ph::after{content:"";position:absolute;inset:0;background:linear-gradient(125deg,rgba(255,255,255,.2),transparent 38%,transparent 70%,rgba(0,0,0,.12))}
+.lv-polaroid .pl-wb{position:absolute;inset:8% 6%;display:flex;align-items:center;justify-content:center}
+.lv-polaroid .pl-w{font-family:var(--lv-font,${FONT.heavy});line-height:.9;letter-spacing:-.03em;white-space:nowrap;color:var(--pt);text-align:center;will-change:transform}
+.lv-polaroid .pl-w.title{white-space:normal;text-wrap:balance}
+.lv-polaroid .pl-cap{position:absolute;left:7%;right:7%;top:79%;bottom:3%;display:flex;align-items:center;justify-content:center;text-align:center;font-family:${FONT.hand};font-weight:700;font-size:calc(3.6*var(--t));line-height:1;color:#23202a;text-wrap:balance}
+.lv-polaroid .pl-cap div{width:100%}
+.lv-polaroid .pl-cap span{opacity:.35}
 .lv-polaroid .pl-cap span.on{opacity:1}
-.lv-polaroid .pl-tape{position:absolute;left:50%;top:calc(-1.4*var(--u));width:calc(10*var(--u));height:calc(3*var(--u));margin-left:calc(-5*var(--u));background:color-mix(in oklab,var(--ac) 45%,rgba(255,255,255,.55));opacity:.85;transform:rotate(calc(var(--r) * -1.5));box-shadow:0 1px 2px rgba(0,0,0,.15)}
-.lv-polaroid .pl-meta{position:absolute;right:3.5%;bottom:4%;font-family:${FONT.hand};font-size:calc(2.6*var(--u));color:var(--fg);opacity:.85;transform:rotate(-3deg);text-align:right}
 `;
 
-class Polaroid extends Base {
-  board: HTMLElement;
-  cards: HTMLElement[] = [];
-  cap: HTMLElement | null = null;
-  meta: HTMLElement;
+interface Card {
+  el: HTMLElement;
+  ph: HTMLElement;
+  box: HTMLElement;
+  word: HTMLElement;
+  cap: HTMLElement;
+  at: number;
+  x: number;
+  y: number;
+  r: number;
+  fromX: number;
+  fromR: number;
+}
+
+class Polaroid extends Kinetic {
+  desk: HTMLElement;
+  cards: Card[] = [];
+  shownLine = '';
+  shownWord = '';
+  n = 0;
   constructor(root: HTMLElement, ctx: StyleContext) {
     super(root, ctx, 'polaroid', CSS);
-    h('div', 'pl-wall lv-bgx', this.el);
-    this.board = h('div', '', this.el);
-    this.board.style.cssText = 'position:absolute;inset:0';
-    this.meta = h('div', 'pl-meta', this.el);
+    h('div', 'pl-table lv-bgx', this.el);
+    this.desk = h('div', 'pl-desk', this.el);
   }
-  makeCard(seed: number, isNew: boolean): HTMLElement {
-    const card = h('div', 'pl-card' + (isNew ? ' new' : ''), this.board);
-    const x = 46 + (hash(seed * 1.7) - 0.5) * 30;
-    const y = 47 + (hash(seed * 2.3) - 0.5) * 6;
-    card.style.left = `${x}%`;
-    card.style.top = `${y}%`;
-    card.style.setProperty('--r', `${((hash(seed * 3.9) - 0.5) * 14).toFixed(1)}deg`);
-    const p = this.ctx.palette;
-    const cols = [p.accent, ...p.colors];
-    const pick = (k: number) => cols[Math.floor(hash(seed * 5 + k) * cols.length)];
-    let blobs = '';
-    for (let i = 0; i < 4; i++) {
-      const s = 40 + hash(seed + i * 9) * 60;
-      blobs += `<i style="width:${s}%;height:${s}%;left:${(hash(seed * 7 + i) * 80 - 20).toFixed(0)}%;top:${(hash(seed * 11 + i) * 80 - 20).toFixed(0)}%;background:${pick(i + 1)}"></i>`;
-    }
-    const d = new Date();
-    const stamp = `'${String(d.getFullYear()).slice(2)} ${String(d.getMonth() + 1).padStart(2, '0')} ${String((seed % 28) + 1).padStart(2, '0')}`;
-    card.innerHTML = `<div class="pl-tape"></div><div class="pl-photo" style="--p0:${pick(0)}">${blobs}<b>${stamp}</b></div><div class="pl-cap"><div></div></div>`;
-    return card;
+  newCard(seed: number): Card {
+    const el = h('div', 'pl-card', this.desk);
+    const ph = h('div', 'pl-ph', el);
+    const box = h('div', 'pl-wb', ph);
+    const word = h('div', 'pl-w', box);
+    const cap = h('div', 'pl-cap', el);
+    const k = this.n++ % 3;
+    el.style.setProperty('--pc', k === 0 ? 'var(--ac)' : k === 1 ? 'var(--c2)' : 'var(--c3)');
+    el.style.setProperty('--pt', 'var(--bg)');
+    const side = this.n % 2 ? 1 : -1;
+    return { el, ph, box, word, cap, at: this.clk, x: side * (2 + seed * 7), y: (seed - 0.5) * 3, r: side * (1.5 + seed * 4), fromX: -side * 70, fromR: -side * 25 };
   }
   render(c: Changed): void {
     const m = this.model();
-    if (c.line || !this.cap) {
-      const seed = m.mode === 'lyric' ? m.li + 3 : 1;
-      for (const old of this.cards) {
-        old.classList.remove('new');
-        old.classList.add('old');
-      }
-      const card = this.makeCard(seed, true);
+    const title = m.mode === 'title';
+    const lk = title ? `T|${m.title}` : `L|${m.li}`;
+    let card = this.cards[this.cards.length - 1];
+    if (lk !== this.shownLine || !card) {
+      this.shownLine = lk;
+      card = this.newCard(hashStr(lk));
       this.cards.push(card);
-      const keep = this.preview ? 3 : 6;
-      while (this.cards.length > keep) this.cards.shift()!.remove();
-      this.cards.forEach((cd, i) => (cd.style.opacity = String(i === this.cards.length - 1 ? 1 : 0.55 + (0.4 * i) / this.cards.length)));
-      this.cap = card.querySelector('.pl-cap div');
+      if (this.cards.length > 3) this.cards.shift()!.el.remove();
+      this.cards.forEach((cd, i) => (cd.el.style.zIndex = String(i)));
+      this.shownWord = '';
     }
-    if (!this.cap) return;
-    if (m.mode === 'lyric') this.cap.innerHTML = m.words.map((w, i) => `<span class="${i <= m.wi ? 'on' : ''}">${esc(w)}</span>`).join(' ');
-    else this.cap.innerHTML = `<span class="on">${esc(m.title)}</span>`;
-    fitText(this.cap, { max: 4.4, min: 1.2, box: this.cap.parentElement as HTMLElement, w: 0.94, h: 0.92 });
-    this.meta.innerHTML = m.mode === 'lyric' ? `${esc(m.title)}${m.artist ? '<br>' + esc(m.artist) : ''}` : `${esc(m.artist)}${m.tag ? '<br>' + esc(m.tag.toLowerCase()) : ''}`;
+    const text = title ? m.title : m.words[Math.max(0, m.wi)] ?? '';
+    const wk = title ? lk : `${lk}|${m.wi}`;
+    if (wk !== this.shownWord) {
+      this.shownWord = wk;
+      card.word.className = 'pl-w' + (title ? ' title' : '');
+      card.word.textContent = text;
+      this.mark({ line: c.line, word: true });
+    }
+    fitText(card.word, title ? { max: 11, min: 2, box: card.box, h: 0.95 } : { max: 21, min: 2, box: card.box, w: 1, h: 0.95 });
+    if (title) card.cap.textContent = m.artist || '';
+    else card.cap.innerHTML = '<div>' + m.words.map((w, i) => `<span class="${i <= m.wi ? 'on' : ''}">${esc(w)}</span>`).join(' ') + '</div>';
   }
-  protected onContext(): void {
-    // rebuild photos with the new palette
-    this.board.innerHTML = '';
-    this.cards = [];
-    this.cap = null;
+  protected onTick(): void {
+    const amt = Math.min(1, this.amt);
+    const n = this.cards.length;
+    for (let i = 0; i < n; i++) {
+      const cd = this.cards[i];
+      const age = amt < 0.05 ? 99 : this.clk - cd.at;
+      const top = i === n - 1;
+      const k = E.outQuint(age / 0.7);
+      const x = cd.fromX + (cd.x - cd.fromX) * k;
+      const r = cd.fromR + (cd.r - cd.fromR) * E.outBack(age / 0.75, 1.4);
+      const lift = 1 - E.outCubic(age / 0.7);
+      const sc = 1 + lift * 0.08;
+      // older photos slide back under the new one
+      const back = (n - 1 - i) * 3;
+      cd.el.style.transform = `translate(calc(${(x - back * (cd.x < 0 ? 1 : -1)).toFixed(2)}*var(--u)),calc(${(cd.y + lift * 22).toFixed(2)}*var(--u))) rotate(${r.toFixed(2)}deg) scale(${sc.toFixed(4)})`;
+      cd.el.style.setProperty('--lift', (0.4 + lift * 2.6).toFixed(2));
+      if (top) {
+        const w = this.wordAge();
+        const p = E.outBack(w / 0.32, 2.4);
+        const s = 0.6 + 0.4 * p;
+        cd.word.style.transform = `scale(${(s * (1 + this.hit * 0.03)).toFixed(4)}) rotate(${((1 - Math.min(1, p)) * -6).toFixed(2)}deg)`;
+      }
+    }
   }
 }
 
 export const polaroid = def(
-  { id: 'polaroid', name: 'Polaroid wall', vibes: ['paper'], description: 'Every line is written by hand under an instant photo in the album colors, pinned to a growing pile.', swatch: ['#c9b79c', '#2b2118', '#e0523a'] },
+  { id: 'polaroid', name: 'Instant', vibes: ['paper', 'chill'], description: 'Each line is a new instant photo tossed onto the table, the sung word printed huge inside.', swatch: ['#1d3b34', '#f6f3ea', '#ff6a3d'] },
   Polaroid,
 );

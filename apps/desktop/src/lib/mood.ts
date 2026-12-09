@@ -27,6 +27,19 @@ export class MoodMeter {
   get hype() {
     return this.energy > 0.55 || this.bpm > 115;
   }
+
+  get chill() {
+    return !this.hype && this.energy < 0.38 && (this.bpm === 0 || this.bpm < 100);
+  }
+}
+
+/** Beat-only style for a song without lyrics. `choice` is settings.noLyricsStyle ('auto' = by mood). */
+export function pickNoLyricsStyle(choice: string, styles: StyleInfo[], mood: { hype: boolean; chill: boolean } | null): string | null {
+  const has = (id: string) => styles.some((s) => s.id === id);
+  if (choice && choice !== 'auto' && has(choice)) return choice;
+  const want = mood?.hype ? 'spectrum' : mood?.chill ? 'aurorafield' : 'pulse';
+  if (has(want)) return want;
+  return styles.find((s) => s.vibes.includes('none'))?.id ?? null;
 }
 
 export function stylePool(settings: Settings, styles: StyleInfo[]): StyleInfo[] {

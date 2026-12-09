@@ -15,7 +15,9 @@ Lyricverse shows the lyrics of whatever is playing on a Windows PC as full-scree
 ## How the PC app works
 
 - **Now playing**: Windows media session API (`GlobalSystemMediaTransportControlsSessionManager`) gives title, artist, album, cover, position and play state for Spotify, Apple Music and browsers (YouTube). No logins. The same API sends play/pause/next/previous/seek.
-- **Lyrics**: LRCLIB `/api/get` (synced), then LRCLIB `/api/search`, then lyrics.ovh (plain text, timing spread across the song). No lyrics or instrumental: beat-only scenes.
+- **Lyrics**: disk cache, then LRCLIB `/api/get` (with and without album), then LRCLIB `/api/search` + NetEase Cloud Music + lyrics.ovh at the same time. Synced beats plain; about 4 s budget in total. Results (and "none" for 7 days) are cached in the app cache folder. `LyricsResult.kind` says synced / plain / instrumental / none. No lyrics or instrumental: beat-only scenes.
+- **Timing**: Windows gives a position snapshot that Spotify refreshes only every ~4.5 s; the backend extrapolates it (Position + time since LastUpdatedTime) and sends `positionMs` + `positionAt` (epoch ms) so the UI keeps counting between updates. With Spotify linked, the Web API position is used when it is newer.
+- **Spotify (optional)**: Web API with PKCE sign-in (built-in Client ID, can be overridden), redirect `http://127.0.0.1:7540/callback`, tokens in `spotify.json` in the app config folder. Library browsing, play a song/playlist, queue, shuffle, repeat, like. Play/pause/skip/seek stay on the Windows media session.
 - **Beat**: WASAPI loopback capture of the PC's own output (never the microphone, nothing saved). Band levels, spectrum, onset-based beat detection and a tempo estimate, about 60 frames per second.
 - **Volume**: Windows Core Audio master volume, and the music app's own volume (audio session matching the player's process).
 - **Album colors**: the cover is decoded in Rust and reduced to 5 colors.

@@ -1,88 +1,134 @@
-import { Base, def, type Changed } from '../base';
+import { FitCanvas, def, type Changed } from '../base';
+import { contrast, mixHex } from '../color';
 import type { AudioState, StyleContext } from '../types';
 import { esc, fitText, FONT, h } from '../util';
+import { E, Kinetic } from './kit';
 
+/**
+ * Warp: an op-art corridor of flat two-tone frames rushing at the camera.
+ * Each word is launched from the vanishing point and lands huge; the old word flies past the lens.
+ */
 const CSS = `
-.lv-tunnel{background:radial-gradient(60% 60% at 50% 50%,color-mix(in oklab,var(--bg) 70%,var(--ac) 12%),color-mix(in oklab,var(--bg) 60%,#000) 75%)}
-.lv-tunnel .tn-space{position:absolute;inset:0;perspective:calc(60*var(--u));perspective-origin:50% 50%;transform-style:preserve-3d;overflow:hidden}
-.lv-tunnel .tn-ring{position:absolute;left:50%;top:50%;width:calc(70*var(--u));height:calc(70*var(--u));margin:calc(-35*var(--u)) 0 0 calc(-35*var(--u));border-radius:50%;border:calc(.35*var(--u)) solid var(--rc);box-shadow:0 0 calc(2*var(--u)) var(--rc),inset 0 0 calc(2*var(--u)) var(--rc);will-change:transform,opacity}
-.lv-tunnel .tn-ring.sq{border-radius:calc(4*var(--u))}
-.lv-tunnel .tn-word{position:absolute;left:5%;right:5%;top:50%;height:40%;margin-top:-20%;display:flex;align-items:center;justify-content:center;pointer-events:none}
-.lv-tunnel .tn-w{font-family:var(--lv-font,${FONT.wide});font-weight:900;letter-spacing:-.03em;line-height:1;white-space:nowrap;color:var(--fg);text-shadow:0 0 calc(3*var(--u)) color-mix(in oklab,var(--ac) 70%,transparent)}
-.lv-tunnel .tn-w.in{animation:tnIn calc(.5s / var(--m)) cubic-bezier(.1,.8,.2,1) both}
-.lv-tunnel .tn-w.out{position:absolute;animation:tnOut calc(.55s / var(--m)) cubic-bezier(.6,0,.9,.4) both}
-@keyframes tnIn{from{transform:translateZ(calc(-260*var(--u))) ;opacity:0;filter:blur(calc(1*var(--u)))}to{transform:translateZ(0);opacity:1;filter:none}}
-@keyframes tnOut{from{transform:translateZ(0);opacity:1}to{transform:translateZ(calc(55*var(--u)));opacity:0;filter:blur(calc(1.5*var(--u)))}}
-.lv-tunnel .tn-scale{transform:scale(calc(1 + var(--pulse)*.05));transform-style:preserve-3d;display:flex;align-items:center;justify-content:center;width:100%;height:100%}
-.lv-tunnel .tn-line{position:absolute;left:8%;right:8%;bottom:7%;text-align:center;font-family:${FONT.grotesk};font-weight:600;font-size:calc(2.2*var(--t));color:var(--fg);opacity:.9;text-wrap:balance}
-.lv-tunnel .tn-line span{opacity:.4;transition:opacity .2s}
-.lv-tunnel .tn-line span.on{opacity:1}
-.lv-tunnel .tn-line span.cur{color:var(--ac);opacity:1}
-.lv-tunnel .tn-meta{position:absolute;left:4%;top:5%;font-family:${FONT.mono};font-size:calc(1.2*var(--u));letter-spacing:.25em;text-transform:uppercase;color:var(--fg);opacity:.7}
+.lv-tunnel .tn-word{position:absolute;left:4%;right:4%;top:16%;bottom:16%;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.lv-tunnel .tn-w{position:absolute;font-family:var(--lv-font,${FONT.wide});font-weight:900;letter-spacing:-.04em;line-height:.95;white-space:nowrap;text-align:center;color:var(--fg);will-change:transform,opacity;
+  text-shadow:.008em .008em 0 var(--ex),.016em .016em 0 var(--ex),.024em .024em 0 var(--ex),.032em .032em 0 var(--ex),.04em .04em 0 var(--ex),.048em .048em 0 var(--ex),.056em .056em 0 var(--ex),.064em .064em 0 var(--ex),.072em .072em 0 var(--ex)}
+.lv-tunnel.lv-preview .tn-w{text-shadow:.05em .05em 0 var(--ex)}
+.lv-tunnel .tn-w.title{white-space:normal;text-wrap:balance;line-height:.95}
+.lv-tunnel .tn-by{position:absolute;left:0;right:0;bottom:8%;text-align:center;font-family:${FONT.grotesk};font-weight:700;font-size:calc(2.6*var(--t));color:var(--fg)}
 `;
 
-const N = 14;
+const N = 26;
 
-class Tunnel extends Base {
-  space: HTMLElement;
-  rings: HTMLElement[] = [];
-  stageW: HTMLElement;
-  scaleW: HTMLElement;
-  line: HTMLElement;
-  meta: HTMLElement;
+class Tunnel extends Kinetic {
+  cv: FitCanvas;
+  box: HTMLElement;
+  by: HTMLElement;
   cur: HTMLElement | null = null;
-  speed = 0.22;
-  travel = 0;
+  old: HTMLElement | null = null;
+  oldAt = -99;
+  shown = '';
+  phase = 0;
+  speed = 0.6;
+  kick = 0;
+  cols: string[] = ['#000', '#111'];
   constructor(root: HTMLElement, ctx: StyleContext) {
     super(root, ctx, 'tunnel', CSS);
-    this.space = h('div', 'tn-space', this.el);
-    for (let i = 0; i < N; i++) {
-      const r = h('div', 'tn-ring' + (i % 3 === 2 ? ' sq' : ''), this.space);
-      r.style.setProperty('--rc', `var(--c${(i % 5) + 1})`);
-      this.rings.push(r);
-    }
-    this.stageW = h('div', 'tn-word', this.space);
-    this.scaleW = h('div', 'tn-scale', this.stageW);
-    this.line = h('div', 'tn-line', this.el);
-    this.meta = h('div', 'tn-meta', this.el);
+    this.cv = new FitCanvas(this.el, 'lv-bgx', 1);
+    this.box = h('div', 'tn-word', this.el);
+    this.by = h('div', 'tn-by', this.el);
+    this.onContext();
+  }
+  protected onContext(): void {
+    const p = this.ctx.palette;
+    let b = mixHex(p.bg, p.accent, 0.3);
+    for (let k = 0.26; k > 0 && contrast(p.fg, b) < 4.5; k -= 0.04) b = mixHex(p.bg, p.accent, k);
+    this.cols = [p.bg, b];
+    this.el.style.setProperty('--ex', p.accent);
   }
   render(c: Changed): void {
     const m = this.model();
-    const word = m.wi >= 0 ? m.words[m.wi] : m.words[0] ?? '';
-    if (c.word || !this.cur) {
+    const title = m.mode === 'title';
+    const text = title ? m.title : m.words[Math.max(0, m.wi)] ?? '';
+    const key = title ? `T|${m.title}` : `${m.li}|${m.wi}|${text}`;
+    if (key !== this.shown || !this.cur) {
+      this.shown = key;
       if (this.cur) {
-        const old = this.cur;
-        old.classList.remove('in');
-        old.classList.add('out');
-        setTimeout(() => old.remove(), 700);
+        this.old?.remove();
+        this.old = this.cur;
+        this.oldAt = this.clk;
       }
-      this.cur = h('div', 'tn-w in', this.scaleW, word);
+      this.cur = h('div', 'tn-w' + (title ? ' title' : ''), this.box);
+      this.cur.innerHTML = esc(text);
+      this.mark({ line: c.line, word: true });
     }
-    fitText(this.cur, { max: 15, min: 3, box: this.stageW });
-    if (m.mode === 'lyric') {
-      this.line.innerHTML = m.words.map((w, i) => `<span class="${i < m.wi ? 'on' : i === m.wi ? 'cur' : ''}">${esc(w)}</span>`).join(' ');
-    } else this.line.innerHTML = `<span class="on">${esc(m.artist)}</span>`;
-    this.meta.textContent = m.mode === 'lyric' ? m.title : `${m.tag || 'Now playing'} · ${m.title}`;
+    fitText(this.cur, title ? { max: 12, min: 3, box: this.box, h: 0.8 } : { max: 22, min: 4, box: this.box, w: 0.94, h: 0.9 });
+    this.by.textContent = title ? m.artist : '';
   }
   protected onBeat(s: number): void {
-    this.speed += 0.35 * s;
+    this.kick = Math.min(1.4, this.kick + s * (this.calm ? 0.7 : 1.1));
   }
-  protected onTick(dt: number, t: number, a: AudioState): void {
-    this.speed += (0.22 + a.energy * 0.25 - this.speed) * (1 - Math.exp(-dt * 3));
-    this.travel += dt * this.speed;
-    for (let i = 0; i < N; i++) {
-      const p = (((i / N + this.travel) % 1) + 1) % 1; // 0 far .. 1 at camera
-      const z = -420 + p * 470;
-      const op = Math.min(1, p * 3) * Math.min(1, (1 - p) * 6);
-      const tw = Math.sin(t * 0.4 + i * 0.6) * 6;
-      const sway = Math.sin(t * 0.5 + p * 3) * 4;
-      this.rings[i].style.transform = `translate3d(calc(${sway.toFixed(2)}*var(--u)),calc(${(Math.cos(t * 0.37 + p * 2.5) * 3).toFixed(2)}*var(--u)),calc(${z.toFixed(1)}*var(--u))) rotate(${(tw + i * 9 + t * 8).toFixed(1)}deg)`;
-      this.rings[i].style.opacity = (op * (0.55 + a.pulse * 0.45)).toFixed(3);
+  protected onTick(dt: number, _t: number, a: AudioState): void {
+    const title = this.titleMode();
+    this.kick *= Math.exp(-dt * 4);
+    const base = title ? 0.3 : 0.7 + a.energy * 0.6;
+    this.speed += (base - this.speed) * (1 - Math.exp(-dt * 3));
+    this.phase += dt * (this.speed + this.kick * 1.5) * Math.max(0.1, this.amt);
+    this.draw();
+    const age = this.wordAge();
+    if (this.cur) {
+      const k = E.outExpo(age / 0.45);
+      const s = 0.04 + 0.96 * k;
+      const rot = (1 - k) * -12;
+      const pul = 1 + this.hit * 0.03;
+      this.cur.style.transform = `scale(${(s * pul).toFixed(4)}) rotate(${rot.toFixed(2)}deg)`;
+      this.cur.style.opacity = String(Math.min(1, 0.15 + k * 2));
     }
+    if (this.old) {
+      const o = (this.clk - this.oldAt) / 0.22;
+      if (o >= 1 || this.amt < 0.05) {
+        this.old.remove();
+        this.old = null;
+      } else {
+        this.old.style.transform = `scale(${(1 + E.inQuad(o) * 2.6).toFixed(3)})`;
+        this.old.style.opacity = String((1 - o) ** 2);
+      }
+    }
+  }
+  draw(): void {
+    const cv = this.cv;
+    cv.sync();
+    const g = cv.g;
+    const W = cv.w;
+    const H = cv.h;
+    const t = this.clk * Math.max(0.1, this.amt);
+    const vx = W / 2 + Math.sin(t * 0.37) * W * 0.06;
+    const vy = H / 2 + Math.cos(t * 0.29) * H * 0.06;
+    const fr = this.phase - Math.floor(this.phase);
+    const fl = Math.floor(this.phase);
+    const sp = 0.5;
+    const z0 = 0.3;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.fillStyle = this.cols[1];
+    g.fillRect(0, 0, W, H);
+    for (let j = 0; j < N; j++) {
+      const z = z0 + (j - fr) * sp;
+      if (z <= 0.05) continue;
+      const hw = (W * 0.6) / z;
+      const hh = (H * 0.6) / z;
+      if (hw < 1.5) break;
+      const d = 1 - 1 / (1 + z * 0.6);
+      const px = W / 2 + (vx - W / 2) * d;
+      const py = H / 2 + (vy - H / 2) * d;
+      const rot = Math.sin(t * 0.21) * 0.1 + z * 0.05 * Math.sin(t * 0.13 + 1);
+      g.setTransform(Math.cos(rot), Math.sin(rot), -Math.sin(rot), Math.cos(rot), px, py);
+      g.fillStyle = this.cols[(((j + fl) % 2) + 2) % 2];
+      g.fillRect(-hw, -hh, hw * 2, hh * 2);
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0);
   }
 }
 
 export const tunnel = def(
-  { id: 'tunnel', name: 'Warp tunnel', vibes: ['hype'], description: 'Each word flies at you down a tunnel of glowing rings that speeds up on the beat.', swatch: ['#0b0820', '#f3efff', '#d4f04c'] },
+  { id: 'tunnel', name: 'Warp', vibes: ['hype'], description: 'A two-tone corridor rushes at you; each word launches from the far end and lands huge.', swatch: ['#2b1bff', '#ffffff', '#d4f04c'] },
   Tunnel,
 );

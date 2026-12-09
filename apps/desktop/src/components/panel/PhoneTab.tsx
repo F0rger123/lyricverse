@@ -15,7 +15,8 @@ export function useQr(text: string | null | undefined, size = 360) {
       return;
     }
     let alive = true;
-    QRCode.toDataURL(text, { margin: 1, width: size, errorCorrectionLevel: 'M', color: { dark: '#150c2c', light: '#ffffff' } })
+    // Pure black on white with a full 4-module quiet zone: the most reliable thing for any scanner.
+    QRCode.toDataURL(text, { margin: 4, width: size, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#ffffff' } })
       .then((u) => alive && setUrl(u))
       .catch(() => alive && setUrl(null));
     return () => {
@@ -31,7 +32,7 @@ export function PhoneTab() {
   const phoneSettings = useApp((s) => s.settings.phone);
   const [mode, setMode] = useState<'pair' | 'app'>('pair');
   const [resetting, setResetting] = useState(false);
-  const qr = useQr(mode === 'pair' ? pairing?.deepLink : APK_URL);
+  const qr = useQr(mode === 'pair' ? pairing?.deepLink : APK_URL, 480);
 
   useEffect(() => {
     if (!pairing) void api.pairingInfo().then((p) => setState({ pairing: p }), () => {});
@@ -52,20 +53,18 @@ export function PhoneTab() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="rise relative overflow-hidden rounded-[26px] border border-white/8 bg-[radial-gradient(90%_100%_at_100%_0%,#3d1f8a,#150c2c_60%)] p-6">
-        <div className="pointer-events-none absolute -top-20 -left-16 h-64 w-64 rounded-full bg-lime/10 blur-3xl" />
+      <div className="rise relative overflow-hidden rounded-[26px] border border-white/8 bg-panel p-6">
         <div className="relative flex gap-6">
           <div className="relative flex-none">
-            <div className="relative h-[196px] w-[196px] overflow-hidden rounded-[22px] bg-white p-2.5 shadow-[0_20px_50px_-12px_rgba(212,240,76,0.45)]">
-              {qr ? <img src={qr} alt={mode === 'pair' ? 'Pairing QR code' : 'Download the app QR code'} className="h-full w-full [image-rendering:pixelated]" /> : <div className="h-full w-full animate-pulse rounded-xl bg-night/10" />}
-              <div className="pointer-events-none absolute inset-x-3 h-[2px] bg-lime shadow-[0_0_14px_#d4f04c] [animation:lv-scan_3.2s_ease-in-out_infinite]" />
+            <div className="relative h-[244px] w-[244px] overflow-hidden rounded-[18px] bg-white shadow-[0_12px_30px_-12px_rgba(0,0,0,0.6)]">
+              {qr ? <img src={qr} alt={mode === 'pair' ? 'Pairing QR code' : 'Download the app QR code'} className="h-full w-full [image-rendering:pixelated]" /> : <div className="h-full w-full animate-pulse rounded-xl bg-navy/10" />}
             </div>
             <div className="mt-3 flex rounded-full bg-black/30 p-1 text-[12px] font-bold">
               {(['pair', 'app'] as const).map((m) => (
                 <button
                   key={m}
                   onClick={() => setMode(m)}
-                  className={`flex-1 rounded-full px-2 py-1 transition ${mode === m ? 'bg-ink text-night' : 'text-muted hover:text-ink'}`}
+                  className={`flex-1 rounded-full px-2 py-1 transition ${mode === m ? 'bg-ink text-navy' : 'text-muted hover:text-ink'}`}
                 >
                   {m === 'pair' ? 'Pair' : 'Get the app'}
                 </button>
@@ -76,17 +75,17 @@ export function PhoneTab() {
             <h3 className="font-display text-[26px] leading-[1.05] font-black tracking-[-0.02em]">
               {mode === 'pair' ? (
                 <>
-                  Scan with your <span className="text-lime italic">phone camera</span>
+                  Scan it in the <span className="text-accent italic">Lyricverse app</span>
                 </>
               ) : (
                 <>
-                  Get the <span className="text-lime italic">remote</span> for Android
+                  Get the <span className="text-accent italic">remote</span> for Android
                 </>
               )}
             </h3>
             <p className="mt-2 text-[13.5px] leading-snug text-muted">
               {mode === 'pair'
-                ? 'The Lyricverse app opens and connects by itself. Phone and PC need to be on the same Wi-Fi.'
+                ? 'Open Lyricverse on your phone, tap Scan, and point it here. Phone and PC need to be on the same Wi-Fi.'
                 : 'Scan to download the APK, then open it to install. Already have it? Switch back to Pair.'}
             </p>
             <div className="mt-auto pt-4">
@@ -124,7 +123,7 @@ export function PhoneTab() {
       <Section
         title="Connected phones"
         aside={
-          <span className={`rounded-full px-2.5 py-1 text-[12px] font-bold ${phones.length ? 'bg-live/15 text-live' : 'bg-white/5 text-muted'}`}>
+          <span className={`rounded-full px-2.5 py-1 text-[12px] font-bold ${phones.length ? 'bg-good/15 text-good' : 'bg-white/5 text-muted'}`}>
             {phones.length} live
           </span>
         }
@@ -134,14 +133,14 @@ export function PhoneTab() {
         ) : (
           <ul className="flex flex-col gap-2">
             {phones.map((p) => (
-              <li key={p.clientId} className="flex items-center gap-3 rounded-2xl bg-card p-3">
-                <span className="grid h-10 w-10 place-items-center rounded-xl bg-card-2 text-lime">
+              <li key={p.clientId} className="flex items-center gap-3 rounded-2xl bg-panel p-3">
+                <span className="grid h-10 w-10 place-items-center rounded-xl bg-raised text-accent">
                   <Icon name="phone" size={18} />
                 </span>
                 <div className="min-w-0">
                   <b className="block truncate text-[14.5px]">{p.device}</b>
                   <small className="flex items-center gap-1.5 text-[12.5px] text-muted">
-                    <span className="h-2 w-2 rounded-full bg-live shadow-[0_0_8px_#5dff9a]" /> Connected
+                    <span className="h-2 w-2 rounded-full bg-good" /> Connected
                   </small>
                 </div>
               </li>

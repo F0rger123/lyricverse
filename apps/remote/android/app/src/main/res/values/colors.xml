@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="colorPrimary">#150C2C</color>
-    <color name="colorPrimaryDark">#0C0620</color>
-    <color name="colorAccent">#D4F04C</color>
-    <color name="lv_bg">#150C2C</color>
+    <!-- "Navy and coral" (same values as the bg / accent tokens in src/index.css). -->
+    <color name="colorPrimary">#0F1A2B</color>
+    <color name="colorPrimaryDark">#0B1422</color>
+    <color name="colorAccent">#FF5A4E</color>
+    <color name="lv_bg">#0F1A2B</color>
 </resources>

@@ -8,10 +8,13 @@ import { invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { listen as tauriListen } from '@tauri-apps/api/event';
 import type {
   AudioFrame,
+  LibRequest,
+  LibResult,
   LyricsResult,
   NowPlaying,
   PairingInfo,
   PhoneToPc,
+  SpotifyStatus,
   VolumeState,
   VolumeTarget,
 } from '@lyricverse/shared';
@@ -53,6 +56,7 @@ export interface TauriEvents {
   'phone:disconnected': { clientId: string };
   'phone:message': { clientId: string; msg: PhoneToPc };
   'tray:action': { action: TrayAction };
+  'spotify:status': SpotifyStatus;
 }
 
 export type TrayAction = 'settings' | 'pair' | 'next-style' | 'next-monitor' | 'toggle-top' | 'toggle-click';
@@ -84,4 +88,23 @@ export const api = {
   traySetChecks: (alwaysOnTop: boolean, clickThrough: boolean) => call<void>('tray_set_checks', { alwaysOnTop, clickThrough }),
   phonePort: () => call<number>('phone_port'),
   openExternal: (url: string) => call<void>('open_external', { url }),
+
+  // Spotify (optional account link; every call can fail when the backend is older or offline).
+  spotifyStatus: () => call<SpotifyStatus>('spotify_status'),
+  spotifySetClientId: (clientId: string) => call<void>('spotify_set_client_id', { clientId }),
+  spotifyConnect: () => call<void>('spotify_connect'),
+  spotifyDisconnect: () => call<void>('spotify_disconnect'),
+  spotifyLib: (req: LibRequest) => call<LibResult>('spotify_lib', { req }),
+  spotifyPlay: (uri: string, contextUri?: string) => call<void>('spotify_play', { uri, contextUri: contextUri ?? null }),
+  spotifyQueue: (uri: string) => call<void>('spotify_queue', { uri }),
+  spotifyShuffle: (on: boolean) => call<void>('spotify_shuffle', { on }),
+  spotifyRepeat: (mode: SpotifyStatus['repeat']) => call<void>('spotify_repeat', { mode }),
+  spotifyLike: (on: boolean) => call<void>('spotify_like', { on }),
 };
+
+/** Turn any invoke rejection into a short readable message. */
+export function errText(e: unknown): string {
+  if (typeof e === 'string') return e;
+  if (e && typeof e === 'object' && 'message' in e) return String((e as { message: unknown }).message);
+  return String(e);
+}
