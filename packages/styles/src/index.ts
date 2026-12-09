@@ -5,7 +5,7 @@ import type { Palette, StyleDef } from './types';
 export * from './types';
 export { STYLES, getStyle, styleInfos } from './registry';
 export { createStage, resolveFont } from './stage';
-export { playIntro } from './intro';
+export { playIntro, type IntroOptions } from './intro';
 export { buildLines, locate } from './lyrics';
 export { mountPreview } from './preview';
 

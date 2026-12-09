@@ -34,8 +34,8 @@ export function mount(root: HTMLElement, styleId: string, opts: { text: string; 
   }
 }
 
-/** Plays the phone intro. Always resolves (with a safety timeout). */
-export function intro(root: HTMLElement): Promise<void> {
+/** Plays the phone intro. Always resolves (with a safety timeout). `onBeat` fires on each hit (for haptics). */
+export function intro(root: HTMLElement, onBeat?: (i: number) => void): Promise<void> {
   return new Promise<void>((resolve) => {
     let done = false;
     const finish = () => {
@@ -46,7 +46,7 @@ export function intro(root: HTMLElement): Promise<void> {
     };
     setTimeout(finish, 7000);
     try {
-      const r = playIntro(root, { variant: 'phone', skippable: true }) as unknown;
+      const r = playIntro(root, { variant: 'phone', skippable: true, onBeat }) as unknown;
       if (r && typeof (r as Promise<void>).then === 'function') (r as Promise<void>).then(finish, finish);
       else if (r && typeof r === 'object' && 'done' in (r as object)) (r as { done: Promise<void> }).done.then(finish, finish);
       else setTimeout(finish, 3200);

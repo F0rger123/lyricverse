@@ -388,7 +388,8 @@ if (qs.get('intro') === 'desktop' || qs.get('intro') === 'phone') {
   let host = document.body;
   if (qs.get('intro') === 'phone') {
     host = document.createElement('div');
-    host.style.cssText = 'position:fixed;z-index:100;left:50%;top:50%;width:390px;height:780px;transform:translate(-50%,-50%);border-radius:28px;overflow:hidden;background:#0F1A2B';
+    // A typical Android portrait viewport (412x915).
+    host.style.cssText = 'position:fixed;z-index:100;left:50%;top:50%;width:412px;height:915px;transform:translate(-50%,-50%);border-radius:28px;overflow:hidden;background:#0F1A2B';
     document.body.appendChild(host);
   }
   playIntro(host, { variant: qs.get('intro') as 'desktop' | 'phone', skippable: true });

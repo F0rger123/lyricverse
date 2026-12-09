@@ -70,10 +70,11 @@ function Intro({ onDone }: { onDone(): void }) {
   const [out, setOut] = useState(false);
   useEffect(() => {
     let alive = true;
-    intro(ref.current!).then(() => {
+    // Thump with the cuts: light on the words, medium when the logo lands.
+    intro(ref.current!, (i) => (i === 3 ? haptic.medium() : haptic.light())).then(() => {
       if (!alive) return;
       setOut(true);
-      setTimeout(onDone, 550);
+      setTimeout(onDone, 180);
     });
     return () => {
       alive = false;
